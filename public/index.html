@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="chqGHJAxP9AKBEbm9P2NpjB7oPXOFBc6FzcKiBE-zVQ" />
+  <title>Script Hub</title>
+  <style>
+    :root {
+      --bg-dark: #090c14;
+      --panel-bg: rgba(18, 23, 36, 0.86);
+      --panel-border: rgba(56, 189, 248, 0.25);
+      --accent: #38bdf8;
+      --discord: #5865f2;
+      --discord-hover: #4752c4;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #111827 0%, var(--bg-dark) 75%);
+      color: var(--text);
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    #particlesCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .topbar {
+      position: relative;
+      z-index: 3;
+      max-width: 780px;
+      margin: 0 auto 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 12px 16px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: bold;
+      background: linear-gradient(90deg, #38bdf8, #a78bfa, #f472b6);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .site-link-pill {
+      font-size: 12px;
+      color: #7dd3fc;
+      text-decoration: none;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .site-link-pill:hover {
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .discord-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(153, 170, 181, 0.3);
+      background: var(--discord);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: bold;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .discord-btn:hover {
+      background: var(--discord-hover);
+      transform: translateY(-1px);
+    }
+
+    .discord-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(88, 101, 242, 0.2);
+      border: 1px solid rgba(88, 101, 242, 0.55);
+      font-size: 12px;
+      color: #e0e7ff;
+    }
+
+    .discord-badge img {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+
+    .logout-mini-btn {
+      background: rgba(15, 23, 42, 0.85);
+      color: #cbd5e1;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .menu-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 23, 42, 0.9);
+      color: #ffffff;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .menu-btn:hover {
+      border-color: var(--accent);
+      background: rgba(30, 41, 59, 0.95);
+      transform: scale(1.04);
+    }
+
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 10;
+      display: none;
+      backdrop-filter: blur(3px);
+    }
+
+    .drawer-backdrop.open {
+      display: block;
+    }
+
+    .settings-drawer {
+      position: fixed;
+      top: 0;
+      right: -400px;
+      width: min(370px, 94vw);
+      height: 100vh;
+      background: #0e1320;
+      border-left: 1px solid rgba(56, 189, 248, 0.35);
+      z-index: 11;
+      padding: 20px;
+      overflow-y: auto;
+      transition: right 0.25s ease;
+      box-shadow: -12px 0 35px rgba(0, 0, 0, 0.65);
+    }
+
+    .settings-drawer.open {
+      right: 0;
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .drawer-header h2 {
+      margin: 0;
+      font-size: 18px;
+      color: var(--accent);
+    }
+
+    .close-btn {
+      background: #1e293b;
+      color: #fff;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+
+    .setting-group {
+      background: rgba(20, 27, 45, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .setting-group h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      color: #e2e8f0;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .mode-btn {
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0b101b;
+      color: #cbd5e1;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .mode-btn.active {
+      background: linear-gradient(135deg, #0284c7, #4f46e5);
+      border-color: #7dd3fc;
+      color: #ffffff;
+    }
+
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 4px 0 10px;
+      line-height: 1.35;
+    }
+
+    .media-status {
+      font-size: 12px;
+      color: #7dd3fc;
+      margin: 6px 0 2px;
+      word-break: break-word;
+    }
+
+    .container {
+      position: relative;
+      z-index: 2;
+      max-width: 780px;
+      margin: 0 auto;
+    }
+
+    .search-box, .card {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 16px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      color: #cbd5e1;
+      font-weight: bold;
+      margin-top: 6px;
+    }
+
+    input[type="text"],
+    input[type="url"],
+    input[type="search"],
+    input[type="range"],
+    textarea {
+      width: 100%;
+      margin-top: 8px;
+      margin-bottom: 12px;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(9, 13, 24, 0.88);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    input[type="search"] {
+      margin-bottom: 0;
+    }
+
+    input[type="range"] {
+      padding: 0;
+      accent-color: var(--accent);
+    }
+
+    input:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+    }
+
+    textarea {
+      min-height: 110px;
+      font-family: monospace;
+      resize: vertical;
+    }
+
+    .submit-btn {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(90deg, #0284c7, #2563eb, #7c3aed);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
+      transition: transform 0.15s ease, filter 0.2s ease;
+    }
+
+    .submit-btn:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    .secondary-btn {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 13px;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+
+    #scriptsList {
+      max-height: 65vh;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+
+    #scriptsList::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    #scriptsList::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+      border-radius: 999px;
+    }
+
+    #scriptsList::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.55);
+      border-radius: 999px;
+    }
+
+    #scriptsList::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.85);
+    }
+
+    .script-banner-img,
+    .script-banner-video {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 10px;
+      margin: 10px 0;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: #070a12;
+    }
+
+    .card-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .copy-btn {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(14, 165, 233, 0.18);
+      color: #e0f2fe;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .copy-btn:hover {
+      background: rgba(14, 165, 233, 0.35);
+      transform: scale(1.02);
+    }
+
+    .copy-btn.copied {
+      background: rgba(16, 185, 129, 0.3);
+      border-color: #34d399;
+      color: #d1fae5;
+    }
+
+    pre {
+      background: rgba(5, 8, 15, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      padding: 12px;
+      border-radius: 10px;
+      overflow-x: auto;
+      color: #7dd3fc;
+      margin: 10px 0 0;
+    }
+
+    .game {
+      font-size: 12px;
+      color: #93c5fd;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .author-tag {
+      display: inline-block;
+      margin-top: 4px;
+      font-size: 12px;
+      color: #a5b4fc;
+    }
+
+    .empty-msg {
+      text-align: center;
+      color: var(--muted);
+      padding: 24px 12px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="particlesCanvas"></canvas>
+
+  <header class="topbar">
+    <div class="brand-group">
+      <h1 class="brand-title">Script Hub</h1>
+      <a class="site-link-pill" href="https://script-hub-ue2f.onrender.com">script-hub-ue2f.onrender.com</a>
+    </div>
+    <div class="topbar-actions">
+      <div id="discordLoggedBadge" class="discord-badge" style="display: none;">
+        <img id="discordUserAvatar" src="" alt="Avatar" style="display: none;" />
+        <span id="discordUserName">Usuário Discord</span>
+        <button id="discordLogoutBtn" class="logout-mini-btn" type="button">Sair</button>
+      </div>
+      <a id="discordLoginLink" class="discord-btn" href="#">
+        Entrar com Discord
+      </a>
+      <button id="openSettingsBtn" class="menu-btn" type="button" title="Menu e Configurações" aria-label="Abrir menu">
+        &#9776;
+      </button>
+    </div>
+  </header>
+
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="settingsDrawer" class="settings-drawer" aria-label="Menu de Scripts e Configurações">
+    <div class="drawer-header">
+      <h2>Menu &amp; Configurações</h2>
+      <button id="closeSettingsBtn" class="close-btn" type="button">Fechar</button>
+    </div>
+
+    <div class="setting-group">
+      <h3>Login com Discord</h3>
+      <p class="hint">Site: <strong>https://script-hub-ue2f.onrender.com</strong><br/>Client ID: <strong>1578925064655478905</strong></p>
+      <label for="discordRedirectInput">Redirect URI fixo</label>
+      <input
+        type="url"
+        id="discordRedirectInput"
+        value="https://script-hub-ue2f.onrender.com"
+        readonly
+      />
+      <a id="drawerDiscordLoginLink" class="discord-btn" style="width: 100%; justify-content: center; margin-top: 8px;" href="#">
+        Autorizar no Discord
+      </a>
+    </div>
+
+    <div class="setting-group">
+      <h3>Adicionar Novo Script</h3>
+      <p class="hint">Escolha a foto do script abaixo (se quiser), preencha os campos e clique em Publicar.</p>
+      <form id="scriptForm">
+        <label for="title">Título do Script</label>
+        <input type="text" id="title" placeholder="Ex: Auto Farm Fast" required />
+
+        <label for="game">Jogo / Executor</label>
+        <input type="text" id="game" placeholder="Ex: Blox Fruits" required />
+
+        <label for="code">Código Luau</label>
+        <textarea id="code" placeholder="loadstring(game:HttpGet('...'))()" required></textarea>
+
+        <button id="publishBtn" class="submit-btn" type="submit">Publicar Script</button>
+      </form>
+    </div>
+
+    <div class="setting-group">
+      <h3>Foto Deste Script (Qualquer Tamanho)</h3>
+      <div class="mode-switch">
+        <button id="modeStaticBtn" class="mode-btn active" type="button">Foto Parada</button>
+        <button id="modeAnimatedBtn" class="mode-btn" type="button">Foto Animada</button>
+      </div>
+
+      <div id="staticPhotoBox">
+        <p class="hint">Escolha uma foto (qualquer tamanho) para ir apenas no próximo script publicado.</p>
+        <input id="staticFileInput" type="file" accept="image/*" />
+      </div>
+
+      <div id="animatedPhotoBox" style="display: none;">
+        <p class="hint">Cole um link animado OU escolha um arquivo animado (GIF, WEBP, MP4, WEBM) para este script.</p>
+        <input id="animatedUrlInput" type="url" placeholder="https://.../animacao.gif" />
+        <button id="applyAnimatedUrlBtn" class="secondary-btn" type="button">Aplicar Link Animado</button>
+        <input id="animatedFileInput" type="file" accept="image/gif,image/webp,video/mp4,video/webm,image/*" />
+      </div>
+
+      <div id="draftMediaStatus" class="media-status">Nenhuma foto selecionada para o próximo script.</div>
+      <button id="clearMediaBtn" class="secondary-btn" type="button">Limpar Foto Selecionada</button>
+    </div>
+
+    <div class="setting-group">
+      <h3>Partículas Brancas</h3>
+      <label for="particleCountRange">Quantidade de partículas</label>
+      <input id="particleCountRange" type="range" min="20" max="180" value="95" />
+
+      <label for="particleSpeedRange">Velocidade</label>
+      <input id="particleSpeedRange" type="range" min="1" max="10" value="4" />
+    </div>
+  </aside>
+
+  <main class="container">
+    <div class="search-box">
+      <label for="searchInput">Pesquisar Scripts</label>
+      <input id="searchInput" type="search" placeholder="Buscar por nome do script, jogo ou código..." />
+    </div>
+
+    <div id="scriptsList"></div>
+  </main>
+
+  <script>
+    const DISCORD_CLIENT_ID = '1578925064655478905';
+    const DISCORD_REDIRECT_URI = 'https://script-hub-ue2f.onrender.com';
+
+    const canvas = document.getElementById('particlesCanvas');
+    const ctx = canvas.getContext('2d');
+    const countRange = document.getElementById('particleCountRange');
+    const speedRange = document.getElementById('particleSpeedRange');
+
+    let particles = [];
+    let particleCount = Number(localStorage.getItem('sh_p_count')) || 95;
+    let particleSpeed = Number(localStorage.getItem('sh_p_speed')) || 4;
+
+    countRange.value = particleCount;
+    speedRange.value = particleSpeed;
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+
+    function createParticles() {
+      particles = [];
+      for (let i = 0; i < particleCount; i++) {
+        particles.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r: Math.random() * 2.6 + 0.8,
+          vx: (Math.random() - 0.5) * (0.35 * particleSpeed),
+          vy: (Math.random() - 0.5) * (0.35 * particleSpeed),
+          alpha: Math.random() * 0.65 + 0.25
+        });
+      }
+    }
+
+    function animateParticles() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const speedFactor = particleSpeed / 4;
+
+      for (const p of particles) {
+        p.x += p.vx * speedFactor;
+        p.y += p.vy * speedFactor;
+
+        if (p.x < 0) p.x = canvas.width;
+        if (p.x > canvas.width) p.x = 0;
+        if (p.y < 0) p.y = canvas.height;
+        if (p.y > canvas.height) p.y = 0;
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha})`;
+        ctx.fill();
+      }
+
+      requestAnimationFrame(animateParticles);
+    }
+
+    countRange.addEventListener('input', () => {
+      particleCount = Number(countRange.value);
+      localStorage.setItem('sh_p_count', String(particleCount));
+      createParticles();
+    });
+
+    speedRange.addEventListener('input', () => {
+      particleSpeed = Number(speedRange.value);
+      localStorage.setItem('sh_p_speed', String(particleSpeed));
+      createParticles();
+    });
+
+    window.addEventListener('resize', () => {
+      resizeCanvas();
+      createParticles();
+    });
+
+    resizeCanvas();
+    createParticles();
+    animateParticles();
+
+    // --- Discord OAuth2 ---
+    const discordLoginLink = document.getElementById('discordLoginLink');
+    const drawerDiscordLoginLink = document.getElementById('drawerDiscordLoginLink');
+    const discordRedirectInput = document.getElementById('discordRedirectInput');
+    const discordLoggedBadge = document.getElementById('discordLoggedBadge');
+    const discordUserName = document.getElementById('discordUserName');
+    const discordUserAvatar = document.getElementById('discordUserAvatar');
+    const discordLogoutBtn = document.getElementById('discordLogoutBtn');
+
+    function buildDiscordAuthUrl() {
+      const redirectUri = encodeURIComponent(DISCORD_REDIRECT_URI);
+      return `https://discord.com/oauth2/authorize?client_id=${DISCORD_CLIENT_ID}&response_type=code&redirect_uri=${redirectUri}&scope=identify`;
+    }
+
+    function refreshDiscordLinks() {
+      discordRedirectInput.value = DISCORD_REDIRECT_URI;
+      const authUrl = buildDiscordAuthUrl();
+      discordLoginLink.href = authUrl;
+      drawerDiscordLoginLink.href = authUrl;
+    }
+
+    function getStoredDiscordUser() {
+      try {
+        const raw = localStorage.getItem('sh_discord_user');
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function setStoredDiscordUser(userObj) {
+      if (userObj && userObj.username) {
+        localStorage.setItem('sh_discord_user', JSON.stringify(userObj));
+      } else {
+        localStorage.removeItem('sh_discord_user');
+      }
+      renderDiscordUserState();
+    }
+
+    function renderDiscordUserState() {
+      const user = getStoredDiscordUser();
+      if (user && user.username) {
+        discordUserName.textContent = user.username;
+        discordLoggedBadge.style.display = 'inline-flex';
+        discordLoginLink.style.display = 'none';
+        if (user.avatar) {
+          discordUserAvatar.src = user.avatar;
+          discordUserAvatar.style.display = 'inline-block';
+        } else {
+          discordUserAvatar.style.display = 'none';
+        }
+      } else {
+        discordLoggedBadge.style.display = 'none';
+        discordLoginLink.style.display = 'inline-flex';
+      }
+    }
+
+    discordLogoutBtn.addEventListener('click', () => {
+      setStoredDiscordUser(null);
+    });
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramUser = urlParams.get('discord_user');
+    const paramId = urlParams.get('discord_id');
+    const paramAvatar = urlParams.get('discord_avatar');
+    const paramCode = urlParams.get('code');
+    if (paramUser || paramId) {
+      setStoredDiscordUser({
+        id: paramId || '',
+        username: paramUser || `User_${paramId}`,
+        avatar: paramAvatar || ''
+      });
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (paramCode) {
+      setStoredDiscordUser({
+        id: paramCode.slice(0, 8),
+        username: 'Membro Discord',
+        avatar: ''
+      });
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    refreshDiscordLinks();
+    renderDiscordUserState();
+
+    // --- Menu / Drawer ---
+    const openSettingsBtn = document.getElementById('openSettingsBtn');
+    const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+    const settingsDrawer = document.getElementById('settingsDrawer');
+    const drawerBackdrop = document.getElementById('drawerBackdrop');
+
+    const modeStaticBtn = document.getElementById('modeStaticBtn');
+    const modeAnimatedBtn = document.getElementById('modeAnimatedBtn');
+    const staticPhotoBox = document.getElementById('staticPhotoBox');
+    const animatedPhotoBox = document.getElementById('animatedPhotoBox');
+
+    const staticFileInput = document.getElementById('staticFileInput');
+    const animatedUrlInput = document.getElementById('animatedUrlInput');
+    const applyAnimatedUrlBtn = document.getElementById('applyAnimatedUrlBtn');
+    const animatedFileInput = document.getElementById('animatedFileInput');
+    const draftMediaStatus = document.getElementById('draftMediaStatus');
+    const clearMediaBtn = document.getElementById('clearMediaBtn');
+
+    let draftMedia = { src: '', isVideo: false, label: '' };
+
+    function updateDraftMediaStatus() {
+      if (!draftMedia.src) {
+        draftMediaStatus.textContent = 'Nenhuma foto selecionada para o próximo script.';
+      } else {
+        draftMediaStatus.textContent = `Foto pronta para este script: ${draftMedia.label || 'selecionada'}`;
+      }
+    }
+
+    function setDrawerOpen(open) {
+      settingsDrawer.classList.toggle('open', open);
+      drawerBackdrop.classList.toggle('open', open);
+    }
+
+    openSettingsBtn.addEventListener('click', () => setDrawerOpen(true));
+    closeSettingsBtn.addEventListener('click', () => setDrawerOpen(false));
+    drawerBackdrop.addEventListener('click', () => setDrawerOpen(false));
+
+    function setPhotoMode(mode) {
+      const isAnimated = mode === 'animated';
+      modeStaticBtn.classList.toggle('active', !isAnimated);
+      modeAnimatedBtn.classList.toggle('active', isAnimated);
+      staticPhotoBox.style.display = isAnimated ? 'none' : 'block';
+      animatedPhotoBox.style.display = isAnimated ? 'block' : 'none';
+    }
+
+    modeStaticBtn.addEventListener('click', () => setPhotoMode('static'));
+    modeAnimatedBtn.addEventListener('click', () => setPhotoMode('animated'));
+
+    function setDraftScriptMedia(src, isVideo, label) {
+      draftMedia = { src: src || '', isVideo: Boolean(isVideo), label: label || '' };
+      updateDraftMediaStatus();
+    }
+
+    staticFileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => setDraftScriptMedia(String(reader.result || ''), false, file.name);
+      reader.readAsDataURL(file);
+    });
+
+    animatedFileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const isVideo = file.type.startsWith('video/');
+      const reader = new FileReader();
+      reader.onload = () => setDraftScriptMedia(String(reader.result || ''), isVideo, file.name);
+      reader.readAsDataURL(file);
+    });
+
+    applyAnimatedUrlBtn.addEventListener('click', () => {
+      const url = animatedUrlInput.value.trim();
+      if (!url) return;
+      const isVideo = /\.(mp4|webm)(\?.*)?$/i.test(url);
+      setDraftScriptMedia(url, isVideo, url);
+    });
+
+    function resetDraftMedia() {
+      animatedUrlInput.value = '';
+      staticFileInput.value = '';
+      animatedFileInput.value = '';
+      setDraftScriptMedia('', false, '');
+    }
+
+    clearMediaBtn.addEventListener('click', resetDraftMedia);
+
+    const form = document.getElementById('scriptForm');
+    const publishBtn = document.getElementById('publishBtn');
+    const list = document.getElementById('scriptsList');
+    const searchInput = document.getElementById('searchInput');
+    let allScripts = [];
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function getScriptKey(item) {
+      if (item && item._id) return `id:${String(item._id)}`;
+      return `fallback:${String(item?.title || '')}::${String(item?.game || '')}::${String(item?.code || '')}`;
+    }
+
+    function readScriptMediaMap() {
+      try {
+        const raw = localStorage.getItem('sh_script_media_by_id');
+        return raw ? JSON.parse(raw) : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function saveScriptMediaForItem(item, mediaObj) {
+      if (!mediaObj || !mediaObj.src) return;
+      const map = readScriptMediaMap();
+      map[getScriptKey(item)] = { src: mediaObj.src, isVideo: Boolean(mediaObj.isVideo) };
+      try {
+        localStorage.setItem('sh_script_media_by_id', JSON.stringify(map));
+      } catch (_) {
+        map[getScriptKey(item)] = { src: mediaObj.src, isVideo: Boolean(mediaObj.isVideo) };
+      }
+    }
+
+    function buildScriptMediaHtml(item) {
+      const map = readScriptMediaMap();
+      const media = map[getScriptKey(item)];
+      if (!media || !media.src) return '';
+      if (media.isVideo) {
+        return `<video class="script-banner-video" src="${escapeHtml(media.src)}" autoplay loop muted playsinline></video>`;
+      }
+      return `<img class="script-banner-img" src="${escapeHtml(media.src)}" alt="Imagem do script" />`;
+    }
+
+    function renderScripts() {
+      const query = searchInput.value.trim().toLowerCase();
+      const filtered = allScripts.filter((item) => {
+        const title = String(item.title || '').toLowerCase();
+        const game = String(item.game || '').toLowerCase();
+        const code = String(item.code || '').toLowerCase();
+        return !query || title.includes(query) || game.includes(query) || code.includes(query);
+      });
+
+      list.innerHTML = '';
+
+      if (!filtered.length) {
+        list.innerHTML = '<div class="card empty-msg">Nenhum script encontrado.</div>';
+        return;
+      }
+
+      filtered.forEach((item, idx) => {
+        const div = document.createElement('div');
+        div.className = 'card';
+        const codeText = String(item.code || '');
+        const mediaHtml = buildScriptMediaHtml(item);
+        const authorHtml = item.author
+          ? `<div class="author-tag">Postado por: ${escapeHtml(item.author)}</div>`
+          : '';
+
+        div.innerHTML = `
+          <div class="card-top-row">
+            <div class="game">Jogo: ${escapeHtml(item.game)}</div>
+            <button class="copy-btn" type="button" data-copy-idx="${idx}">Copiar Script</button>
+          </div>
+          <strong>${escapeHtml(item.title)}</strong>
+          ${authorHtml}
+          ${mediaHtml}
+          <pre>${escapeHtml(codeText)}</pre>
+        `;
+
+        const copyBtn = div.querySelector('.copy-btn');
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(codeText);
+          } catch (_) {
+            const temp = document.createElement('textarea');
+            temp.value = codeText;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+          }
+          const oldText = copyBtn.textContent;
+          copyBtn.textContent = 'Copiado!';
+          copyBtn.classList.add('copied');
+          setTimeout(() => {
+            copyBtn.textContent = oldText;
+            copyBtn.classList.remove('copied');
+          }, 1500);
+        });
+
+        list.appendChild(div);
+      });
+    }
+
+    async function loadScripts() {
+      try {
+        const res = await fetch('/api/scripts');
+        if (!res.ok) return;
+        const data = await res.json();
+        allScripts = Array.isArray(data) ? data : [];
+        renderScripts();
+      } catch (_) {}
+    }
+
+    searchInput.addEventListener('input', renderScripts);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      publishBtn.disabled = true;
+      publishBtn.textContent = 'Publicando...';
+
+      const loggedUser = getStoredDiscordUser();
+
+      const payload = {
+        title: document.getElementById('title').value.trim(),
+        game: document.getElementById('game').value.trim(),
+        code: document.getElementById('code').value.trim(),
+        author: loggedUser?.username || ''
+      };
+
+      const mediaToAttach = draftMedia.src ? { ...draftMedia } : null;
+
+      try {
+        const res = await fetch('/api/scripts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (res.ok) {
+          let createdItem = payload;
+          try {
+            const createdJson = await res.json();
+            if (createdJson && (createdJson._id || createdJson.title)) {
+              createdItem = createdJson;
+            }
+          } catch (_) {}
+
+          if (mediaToAttach) {
+            saveScriptMediaForItem(createdItem, mediaToAttach);
+          }
+
+          form.reset();
+          resetDraftMedia();
+          setDrawerOpen(false);
+          await loadScripts();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          alert('Erro ao publicar script');
+        }
+      } finally {
+        publishBtn.disabled = false;
+        publishBtn.textContent = 'Publicar Script';
+      }
+    });
+
+    loadScripts();
+  </script>
+</body>
+</html>
