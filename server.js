@@ -86,8 +86,18 @@ const PADROES_ATAQUE_E_PROIBIDOS = [
   /\bdebug\s*\.\s*(sethook|getinfo|setlocal|upvalue)\b/i,
   /\b\d{1,3}(\.\d{1,3}){3}\b/,
   /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i,
-  /(https?:\/\/|ftp:\/\/|www\.|discord\.gg\/|t\.me\/|bit\.ly\/|tinyurl\.com\/)/i,
+  /(discord\.gg\/|t\.me\/|bit\.ly\/|tinyurl\.com\/)/i
+];
+
+const PADROES_URL_SOLTA = [
+  /(https?:\/\/|ftp:\/\/|www\.)/i,
   /\b[a-z0-9-]+\.(com|net|org|io|gg|xyz|top|me|tv|br|info|biz|co|tk|ml|ga|cf|gq|ru|cn)\b/i
+];
+
+const PADROES_LOADSTRING_EXECUTOR = [
+  /\bloadstring\s*\(\s*game\s*:\s*HttpGet(Async)?\s*\(\s*["']https?:\/\/[^"'\s)]+["']\s*\)\s*\)\s*(\(\s*\))?/i,
+  /\bloadstring\s*\(\s*syn\s*\.\s*request\b/i,
+  /\bloadstring\s*\(\s*(http|request)\s*\.\s*(get|request)\b/i
 ];
 
 const PADROES_SCRIPT_LUAU = [
@@ -100,7 +110,7 @@ const PADROES_SCRIPT_LUAU = [
   /\btask\s*\.\s*(wait|spawn|delay)\s*\(/i,
   /\bInstance\s*\.\s*new\s*\(/i,
   /\bgetgenv\s*\(\s*\)/i,
-  /\bHttpGet\s*\(/i,
+  /\bHttpGet(Async)?\s*\(/i,
   /\bFireServer\s*\(/i,
   /\bInvokeServer\s*\(/i,
   /\b(while|for|repeat)\b[\s\S]*\b(do|until)\b/i,
@@ -119,9 +129,30 @@ function normalizarTexto(texto) {
     .trim();
 }
 
-function contemAtaqueOuProibido(texto) {
+function ehLoadstringExecutorValido(codigo) {
+  const texto = String(codigo || '').trim();
+  if (!texto || texto.length > 50000) return false;
+  return PADROES_LOADSTRING_EXECUTOR.some((rx) => rx.test(texto));
+}
+
+function removerUrlsDeLoadstringExecutor(codigo) {
+  return String(codigo || '').replace(
+    /(\bloadstring\s*\(\s*game\s*:\s*HttpGet(?:Async)?\s*\(\s*["'])https?:\/\/[^"'\s)]+(["']\s*\)\s*\)\s*(?:\(\s*\))?)/gi,
+    '$1executor-loader$2'
+  );
+}
+
+function contemAtaqueOuProibido(texto, permitirLoadstringExecutor = false) {
   const bruto = String(texto || '');
-  return PADROES_ATAQUE_E_PROIBIDOS.some((regex) => regex.test(bruto));
+  if (PADROES_ATAQUE_E_PROIBIDOS.some((regex) => regex.test(bruto))) {
+    return true;
+  }
+
+  const textoParaChecarUrl = permitirLoadstringExecutor
+    ? removerUrlsDeLoadstringExecutor(bruto)
+    : bruto;
+
+  return PADROES_URL_SOLTA.some((regex) => regex.test(textoParaChecarUrl));
 }
 
 function contemPalavraProibida(texto) {
@@ -146,7 +177,7 @@ function jogoRobloxValido(jogoBruto) {
   const jogo = String(jogoBruto).trim();
   if (jogo.length < 2 || jogo.length > 60) return false;
   if (/^\d+$/.test(jogo) || soNumeroOuSimbolo(jogo)) return false;
-  if (contemAtaqueOuProibido(jogo) || contemPalavraProibida(jogo)) return false;
+  if (contemAtaqueOuProibido(jogo, false) || contemPalavraProibida(jogo)) return false;
   if (!/^[a-zA-ZÀ-ÿ0-9\s'!:.-]+$/.test(jogo)) return false;
 
   const norm = normalizarTexto(jogo).replace(/\s+/g, ' ');
@@ -159,7 +190,13 @@ function scriptLuauValido(codigoBruto) {
   const codigo = String(codigoBruto).trim();
   if (codigo.length < 10 || codigo.length > 50000) return false;
   if (soNumeroOuSimbolo(codigo)) return false;
-  if (contemAtaqueOuProibido(codigo) || contemPalavraProibida(codigo)) return false;
+
+  const executorValido = ehLoadstringExecutorValido(codigo);
+  if (contemAtaqueOuProibido(codigo, executorValido) || contemPalavraProibida(codigo)) {
+    return false;
+  }
+
+  if (executorValido) return true;
 
   let matches = 0;
   for (const regex of PADROES_SCRIPT_LUAU) {
@@ -173,7 +210,7 @@ function tituloValido(tituloBruto, jogoFallback) {
   const titulo = String(tituloBruto).trim();
   if (!titulo || titulo.length > 80) return jogoFallback;
   if (soNumeroOuSimbolo(titulo)) return jogoFallback;
-  if (contemAtaqueOuProibido(titulo) || contemPalavraProibida(titulo)) return jogoFallback;
+  if (contemAtaqueOuProibido(titulo, false) || contemPalavraProibida(titulo)) return jogoFallback;
   return titulo;
 }
 
@@ -221,7 +258,7 @@ function validarEnvioScript(dados, ip) {
   if (!scriptLuauValido(codigo)) {
     return {
       permitido: false,
-      erro: 'Código bloqueado: na área de script só é permitido código Luau/Roblox válido, sem links, comandos perigosos ou texto solto.'
+      erro: 'Código bloqueado: envie um script Luau/Roblox válido (como loadstring(game:HttpGet("...")))(), sem links soltos ou comandos proibidos.'
     };
   }
 
