@@ -8,8 +8,52 @@ const MONGO_URI =
   process.env.MONGO_URI ||
   'mongodb+srv://Joel:wD0NqruXlKR6dxla@cluster0.xfofrw4.mongodb.net/scripthub?retryWrites=true&w=majority';
 
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+  const isHttps =
+    req.secure ||
+    String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+  if (isHttps) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
+  next();
+});
+
+const CAMINHOS_BLOQUEADOS = [
+  /^\/\.env/i,
+  /^\/\.git/i,
+  /^\/\.svn/i,
+  /^\/\.hg/i,
+  /^\/\.DS_Store$/i,
+  /^\/package(-lock)?\.json$/i,
+  /^\/yarn\.lock$/i,
+  /^\/composer\.json$/i,
+  /^\/config(\/|\.|$)/i
+];
+
+app.use((req, res, next) => {
+  const rotaLimpa = decodeURIComponent(req.path || '/');
+  const temPontoOculto = rotaLimpa
+    .split('/')
+    .some((parte) => parte.startsWith('.') && parte !== '.well-known');
+
+  if (temPontoOculto || CAMINHOS_BLOQUEADOS.some((rx) => rx.test(rotaLimpa))) {
+    return res.status(404).type('text/plain').send('Not Found');
+  }
+
+  next();
+});
+
 app.use(express.json({ limit: '200kb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore' }));
 
 const rateLimitMap = new Map();
 
@@ -63,6 +107,10 @@ const PADROES_SCRIPT_LUAU = [
   /\bif\b[\s\S]*\bthen\b/i
 ];
 
+function textoSimples(valor) {
+  return typeof valor === 'string' || typeof valor === 'number';
+}
+
 function normalizarTexto(texto) {
   return String(texto || '')
     .normalize('NFD')
@@ -94,7 +142,8 @@ function soNumeroOuSimbolo(texto) {
 }
 
 function jogoRobloxValido(jogoBruto) {
-  const jogo = String(jogoBruto || '').trim();
+  if (!textoSimples(jogoBruto)) return false;
+  const jogo = String(jogoBruto).trim();
   if (jogo.length < 2 || jogo.length > 60) return false;
   if (/^\d+$/.test(jogo) || soNumeroOuSimbolo(jogo)) return false;
   if (contemAtaqueOuProibido(jogo) || contemPalavraProibida(jogo)) return false;
@@ -106,7 +155,8 @@ function jogoRobloxValido(jogoBruto) {
 }
 
 function scriptLuauValido(codigoBruto) {
-  const codigo = String(codigoBruto || '').trim();
+  if (!textoSimples(codigoBruto)) return false;
+  const codigo = String(codigoBruto).trim();
   if (codigo.length < 10 || codigo.length > 50000) return false;
   if (soNumeroOuSimbolo(codigo)) return false;
   if (contemAtaqueOuProibido(codigo) || contemPalavraProibida(codigo)) return false;
@@ -116,6 +166,15 @@ function scriptLuauValido(codigoBruto) {
     if (regex.test(codigo)) matches++;
   }
   return matches >= 1;
+}
+
+function tituloValido(tituloBruto, jogoFallback) {
+  if (!textoSimples(tituloBruto)) return jogoFallback;
+  const titulo = String(tituloBruto).trim();
+  if (!titulo || titulo.length > 80) return jogoFallback;
+  if (soNumeroOuSimbolo(titulo)) return jogoFallback;
+  if (contemAtaqueOuProibido(titulo) || contemPalavraProibida(titulo)) return jogoFallback;
+  return titulo;
 }
 
 function verificarRateLimit(ip, limite = 5, janelaMs = 60 * 1000) {
@@ -138,8 +197,19 @@ function validarEnvioScript(dados, ip) {
     return { permitido: false, erro: limitCheck.erro };
   }
 
-  const jogo = String(dados?.game || '').trim();
-  const codigo = String(dados?.code || '').trim();
+  if (!dados || typeof dados !== 'object' || Array.isArray(dados)) {
+    return { permitido: false, erro: 'Formato de envio inválido.' };
+  }
+
+  if (!textoSimples(dados.game) || !textoSimples(dados.code)) {
+    return {
+      permitido: false,
+      erro: 'Envio inválido: os campos de jogo e código devem ser texto.'
+    };
+  }
+
+  const jogo = String(dados.game).trim();
+  const codigo = String(dados.code).trim();
 
   if (!jogoRobloxValido(jogo)) {
     return {
@@ -212,7 +282,7 @@ app.get('/api/scripts', async (req, res) => {
     const scripts = await Script.find().sort({ createdAt: -1 });
     const limpos = limparItensProibidos(scripts.map((item) => item.toObject())).map((item) => ({
       _id: item._id,
-      title: item.title || item.game,
+      title: tituloValido(item.title, item.game),
       game: item.game,
       code: item.code,
       createdAt: item.createdAt
@@ -236,8 +306,7 @@ app.post('/api/scripts', async (req, res) => {
       return res.status(400).json({ error: validacao.erro });
     }
 
-    const tituloBruto = String(req.body?.title || '').trim();
-    const tituloFinal = tituloBruto || validacao.dadosLimpos.game;
+    const tituloFinal = tituloValido(req.body?.title, validacao.dadosLimpos.game);
 
     const created = await Script.create({
       title: tituloFinal,
@@ -266,12 +335,21 @@ app.post('/api/scripts/limpar-proibidos', async (req, res) => {
     const total = await Script.countDocuments();
     res.json({ ok: true, totalRestante: total });
   } catch (err) {
+    console.error('Erro ao limpar itens proibidos:', err);
     res.status(500).json({ error: 'Erro ao limpar itens proibidos' });
   }
 });
 
 app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+app.use((err, req, res, next) => {
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'JSON inválido na requisição.' });
+  }
+  console.error('Erro inesperado no servidor:', err);
+  res.status(500).json({ error: 'Erro interno do servidor.' });
 });
 
 mongoose
