@@ -1,6 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const path = require('path');
+const { validarEnvioScript, limparItensProibidos } = require('./protecaoScriptHub');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -8,24 +9,52 @@ const MONGO_URI =
   process.env.MONGO_URI ||
   'mongodb+srv://Joel:wD0NqruXlKR6dxla@cluster0.xfofrw4.mongodb.net/scripthub?retryWrites=true&w=majority';
 
-app.use(express.json());
+app.use(express.json({ limit: '200kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const scriptSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true },
     game: { type: String, required: true, trim: true },
-    code: { type: String, required: true }
+    code: { type: String, required: true },
+    description: { type: String, default: null },
+    descriptionStatus: { type: String, default: 'private_beta' }
   },
   { timestamps: true }
 );
 
 const Script = mongoose.model('Script', scriptSchema);
 
+async function limparProibidosNoBanco() {
+  try {
+    const todos = await Script.find({});
+    const validos = limparItensProibidos(todos.map((item) => item.toObject()));
+    const idsValidos = new Set(validos.map((item) => String(item._id)));
+
+    const idsParaApagar = todos
+      .filter((doc) => !idsValidos.has(String(doc._id)))
+      .map((doc) => doc._id);
+
+    if (idsParaApagar.length > 0) {
+      await Script.deleteMany({ _id: { $in: idsParaApagar } });
+      console.log(`Apagados ${idsParaApagar.length} itens proibidos do MongoDB.`);
+    }
+  } catch (err) {
+    console.error('Erro ao limpar itens proibidos:', err);
+  }
+}
+
 app.get('/api/scripts', async (req, res) => {
   try {
     const scripts = await Script.find().sort({ createdAt: -1 });
-    res.json(scripts);
+    const limpos = limparItensProibidos(scripts.map((item) => item.toObject())).map((item) => ({
+      _id: item._id,
+      title: item.game,
+      game: item.game,
+      code: item.code,
+      createdAt: item.createdAt
+    }));
+    res.json(limpos);
   } catch (err) {
     res.status(500).json({ error: 'Erro ao buscar scripts' });
   }
@@ -33,15 +62,40 @@ app.get('/api/scripts', async (req, res) => {
 
 app.post('/api/scripts', async (req, res) => {
   try {
-    const { title, game, code } = req.body;
-    if (!title || !game || !code) {
-      return res.status(400).json({ error: 'Preencha título, jogo e código' });
+    const ip =
+      req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+      req.socket?.remoteAddress ||
+      'unknown';
+
+    const validacao = validarEnvioScript(req.body, ip);
+    if (!validacao.permitido) {
+      return res.status(400).json({ error: validacao.erro });
     }
-    const created = await Script.create({ title, game, code });
-    res.status(201).json(created);
+
+    const created = await Script.create({
+      title: validacao.dadosLimpos.game,
+      game: validacao.dadosLimpos.game,
+      code: validacao.dadosLimpos.code,
+      description: null,
+      descriptionStatus: 'private_beta'
+    });
+
+    res.status(201).json({
+      _id: created._id,
+      title: created.game,
+      game: created.game,
+      code: created.code,
+      createdAt: created.createdAt
+    });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao salvar script' });
   }
+});
+
+app.post('/api/scripts/limpar-proibidos', async (req, res) => {
+  await limparProibidosNoBanco();
+  const total = await Script.countDocuments();
+  res.json({ ok: true, totalRestante: total });
 });
 
 app.get('*', (req, res) => {
@@ -50,8 +104,9 @@ app.get('*', (req, res) => {
 
 mongoose
   .connect(MONGO_URI)
-  .then(() => {
+  .then(async () => {
     console.log('Conectado ao MongoDB Atlas');
+    await limparProibidosNoBanco();
     app.listen(PORT, () => console.log(`Servidor rodando na porta ${PORT}`));
   })
   .catch((err) => console.error('Erro ao conectar no MongoDB:', err));
