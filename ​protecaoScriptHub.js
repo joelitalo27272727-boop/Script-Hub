@@ -22,15 +22,11 @@ const PALAVRAS_PROIBIDAS = [
   'redtube',
   'onlyfans',
   'cam4',
-  'sex',
-  'sexo',
   'porn',
   'nude',
   'nudes',
   'hentai',
   'escort',
-  'bet',
-  'casino',
   'cassino',
   'tigrinho',
   'pix gratis',
@@ -41,14 +37,11 @@ const PALAVRAS_PROIBIDAS = [
   'robux gratis',
   'keylogger',
   'trojan',
-  'rat',
   'ddos',
-  'spam',
   'testando',
   'teste',
   'asdf',
   'qwerty',
-  'abc',
   '123',
   '1234',
   '12345',
@@ -91,49 +84,33 @@ const PADROES_SCRIPT_LUAU = [
   /\bgetgenv\s*\(\s*\)/i,
   /\bHttpGet\s*\(/i,
   /\bFireServer\s*\(/i,
-  /\bInvokeServer\s*\(/i
+  /\bInvokeServer\s*\(/i,
+  /\b(while|for|repeat)\b[\s\S]*\b(do|until)\b/i,
+  /\bif\b[\s\S]*\bthen\b/i
 ];
 
-function gerarCatalogoMilhaoJogos() {
-  const bases = [
-    'Blox Fruits', 'King Legacy', 'Evade', 'Blade Ball', 'Flee the Facility',
-    'Forsaken', 'Brookhaven', 'Adopt Me', 'Pet Simulator', 'BedWars',
-    'Murder Mystery', 'Arsenal', 'Doors', 'Anime Defenders', 'Anime Vanguards',
-    'Sols RNG', 'Blue Lock Rivals', 'Fisch', 'Dead Rails', 'Tower of Hell',
-    'Bee Swarm', 'Anime Last Stand', 'Type Soul', 'Peroxide', 'Project Slayers',
-    'Grand Piece', 'Da Hood', 'Phantom Forces', 'Jailbreak', 'Piggy',
-    'Royale High', 'Dress to Impress', 'Rivals', 'Boxing League', 'Jujutsu Shenanigans',
-    'Strongest Battlegrounds', 'Bloxburg', 'Sonaria', 'Dragon Adventures', 'Shindo Life',
-    'Star Tower Defense', 'Toilet Tower Defense', 'Pls Donate', 'Dungeon Quest', 'Slap Battles',
-    'Survive the Killer', 'Ninja Legends', 'Muscle Legends', 'Legends of Speed', 'Anime Fighters',
-    'Anime Dimensions', 'Pet Catchers', 'Mining Simulator', 'Fishing Simulator', 'Zombie Rush',
-    'Naval Warfare', 'Mic Up', 'Ragdoll Engine', 'Super League', 'Blade Quest',
-    'Fruit Battlegrounds', 'Haze Piece', 'Rock Fruit', 'One Fruit', 'Grand Kaizen'
-  ];
+const JOGOS_BASE_ROBLOX = new Set([
+  'blox fruits', 'king legacy', 'evade', 'blade ball', 'flee the facility',
+  'forsaken', 'brookhaven', 'adopt me', 'pet simulator', 'bedwars',
+  'murder mystery', 'arsenal', 'doors', 'anime defenders', 'anime vanguards',
+  'sols rng', 'blue lock rivals', 'fisch', 'dead rails', 'tower of hell',
+  'bee swarm', 'anime last stand', 'type soul', 'peroxide', 'project slayers',
+  'grand piece', 'da hood', 'phantom forces', 'jailbreak', 'piggy',
+  'royale high', 'dress to impress', 'rivals', 'boxing league', 'jujutsu shenanigans',
+  'strongest battlegrounds', 'bloxburg', 'sonaria', 'dragon adventures', 'shindo life',
+  'star tower defense', 'toilet tower defense', 'pls donate', 'dungeon quest', 'slap battles',
+  'survive the killer', 'ninja legends', 'muscle legends', 'legends of speed', 'anime fighters',
+  'anime dimensions', 'pet catchers', 'mining simulator', 'fishing simulator', 'zombie rush',
+  'naval warfare', 'mic up', 'ragdoll engine', 'super league', 'blade quest',
+  'fruit battlegrounds', 'haze piece', 'rock fruit', 'one fruit', 'grand kaizen'
+]);
 
-  const modos = [
-    'Simulator', 'Tycoon', 'Legends', 'RNG', 'Rivals',
-    'Battlegrounds', 'Tower Defense', 'Obby', 'RP', 'Quest',
-    'Wars', 'Clash', 'Chronicles', 'Odyssey', 'Unleashed',
-    'Reborn', 'Origins', 'X', 'II', 'III'
-  ];
-
-  const catalog = new Set();
-  for (let i = 0; i < bases.length; i++) {
-    const b = bases[i].trim().toLowerCase();
-    catalog.add(b);
-    for (let j = 0; j < modos.length; j++) {
-      const m = modos[j].toLowerCase();
-      for (let k = 1; k <= 800; k++) {
-        catalog.add(`${b} ${m} ${k}`);
-        if (catalog.size >= 1000050) return catalog;
-      }
-    }
-  }
-  return catalog;
-}
-
-const CATALOGO_ROBLOX_1M = gerarCatalogoMilhaoJogos();
+const MODOS_ROBLOX = [
+  'simulator', 'tycoon', 'legends', 'rng', 'rivals',
+  'battlegrounds', 'tower defense', 'obby', 'rp', 'quest',
+  'wars', 'clash', 'chronicles', 'odyssey', 'unleashed',
+  'reborn', 'origins', 'x', 'ii', 'iii'
+];
 
 function normalizarTexto(texto) {
   return String(texto || '')
@@ -150,14 +127,13 @@ function contemAtaqueOuProibido(texto) {
 
 function contemPalavraProibida(texto) {
   const norm = normalizarTexto(texto);
-  const compactado = norm.replace(/[^a-z0-9]/g, '');
 
   for (const palavra of PALAVRAS_PROIBIDAS) {
     const pNorm = normalizarTexto(palavra);
-    const pCompact = pNorm.replace(/[^a-z0-9]/g, '');
-    const regex = new RegExp(`(^|[^a-z0-9])${pNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i');
+    if (!pNorm) continue;
+    const escaped = pNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
     if (regex.test(norm)) return true;
-    if (pCompact.length >= 4 && compactado.includes(pCompact)) return true;
   }
 
   return false;
@@ -170,21 +146,26 @@ function soNumeroOuSimbolo(texto) {
 
 function jogoRobloxValido(jogoBruto) {
   const jogo = String(jogoBruto || '').trim();
-  if (jogo.length < 3 || jogo.length > 60) return false;
+  if (jogo.length < 2 || jogo.length > 60) return false;
   if (/^\d+$/.test(jogo) || soNumeroOuSimbolo(jogo)) return false;
   if (contemAtaqueOuProibido(jogo) || contemPalavraProibida(jogo)) return false;
   if (!/^[a-zA-ZÀ-ÿ0-9\s'!:.-]+$/.test(jogo)) return false;
 
   const norm = normalizarTexto(jogo).replace(/\s+/g, ' ');
-  if (CATALOGO_ROBLOX_1M.has(norm)) return true;
+  if (JOGOS_BASE_ROBLOX.has(norm)) return true;
 
-  const palavras = norm.split(' ').filter((p) => /^[a-z]{2,}$/.test(p));
-  return palavras.length >= 2;
+  for (const base of JOGOS_BASE_ROBLOX) {
+    if (norm.startsWith(base + ' ')) return true;
+  }
+
+  const palavras = norm.split(' ').filter((p) => /^[a-z0-9]{2,}$/.test(p));
+  const temModo = MODOS_ROBLOX.some((modo) => norm.includes(modo));
+  return palavras.length >= 2 || (palavras.length >= 1 && temModo);
 }
 
 function scriptLuauValido(codigoBruto) {
   const codigo = String(codigoBruto || '').trim();
-  if (codigo.length < 15 || codigo.length > 50000) return false;
+  if (codigo.length < 10 || codigo.length > 50000) return false;
   if (soNumeroOuSimbolo(codigo)) return false;
   if (contemAtaqueOuProibido(codigo) || contemPalavraProibida(codigo)) return false;
 
@@ -192,10 +173,10 @@ function scriptLuauValido(codigoBruto) {
   for (const regex of PADROES_SCRIPT_LUAU) {
     if (regex.test(codigo)) matches++;
   }
-  return matches >= 2;
+  return matches >= 1;
 }
 
-function verificarRateLimit(ip, limite = 3, janelaMs = 60 * 1000) {
+function verificarRateLimit(ip, limite = 5, janelaMs = 60 * 1000) {
   const agora = Date.now();
   const chave = ip || 'unknown';
   const historico = (rateLimitMap.get(chave) || []).filter((ts) => agora - ts < janelaMs);
@@ -217,7 +198,6 @@ function validarEnvioScript(dados, ip) {
 
   const jogo = String(dados?.game || '').trim();
   const codigo = String(dados?.code || '').trim();
-  const descricaoPrivadaBeta = null;
 
   if (!jogoRobloxValido(jogo)) {
     return {
@@ -238,7 +218,7 @@ function validarEnvioScript(dados, ip) {
     dadosLimpos: {
       game: jogo,
       code: codigo,
-      description: descricaoPrivadaBeta,
+      description: null,
       descriptionStatus: 'private_beta'
     }
   };
@@ -257,6 +237,5 @@ module.exports = {
   validarEnvioScript,
   limparItensProibidos,
   jogoRobloxValido,
-  scriptLuauValido,
-  CATALOGO_ROBLOX_1M
+  scriptLuauValido
 };
