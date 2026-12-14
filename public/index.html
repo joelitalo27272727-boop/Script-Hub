@@ -270,6 +270,28 @@
       line-height: 1.35;
     }
 
+    .private-beta-note {
+      font-size: 12px;
+      color: #a5b4fc;
+      background: rgba(79, 70, 229, 0.14);
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin: 4px 0 12px;
+    }
+
+    .protection-error-box {
+      display: none;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(220, 38, 38, 0.2);
+      border: 1px solid #f87171;
+      color: #fecaca;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
     .media-status {
       font-size: 12px;
       color: #7dd3fc;
@@ -515,18 +537,26 @@
 
     <div class="setting-group">
       <h3>Adicionar Novo Script</h3>
-      <p class="hint">Escolha a foto do script abaixo (se quiser), preencha os campos e clique em Publicar.</p>
+      <p class="hint">Escolha a foto do script abaixo (se quiser), informe um jogo válido do Roblox e o código Luau.</p>
       <form id="scriptForm">
         <label for="title">Título do Script</label>
         <input type="text" id="title" placeholder="Ex: Auto Farm Fast" required />
 
-        <label for="game">Jogo / Executor</label>
-        <input type="text" id="game" placeholder="Ex: Blox Fruits" required />
+        <label for="game">Jogo do Roblox</label>
+        <input type="text" id="game" placeholder="Ex: Blox Fruits, King Legacy, Evade..." required />
 
         <label for="code">Código Luau</label>
         <textarea id="code" placeholder="loadstring(game:HttpGet('...'))()" required></textarea>
 
+        <!-- Descrição mantida privada / em beta -->
+        <input type="hidden" id="description" name="description" value="" />
+        <div class="private-beta-note">
+          Descrição: em modo privado (beta).
+        </div>
+
         <button id="publishBtn" class="submit-btn" type="submit">Publicar Script</button>
+
+        <div id="protectionErrorBox" class="protection-error-box"></div>
       </form>
     </div>
 
@@ -823,9 +853,19 @@
 
     const form = document.getElementById('scriptForm');
     const publishBtn = document.getElementById('publishBtn');
+    const protectionErrorBox = document.getElementById('protectionErrorBox');
     const list = document.getElementById('scriptsList');
     const searchInput = document.getElementById('searchInput');
     let allScripts = [];
+
+    const REGEX_LINK_PROIBIDO =
+      /(https?:\/\/|ftp:\/\/|www\.|discord\.gg\/|t\.me\/|\b[a-z0-9-]+\.(com|net|org|io|gg|xyz|top|me|tv|br|info|biz)\b|<\s*script|javascript:|on\w+\s*=)/i;
+
+    function mostrarErroProtecao(msg) {
+      if (!protectionErrorBox) return;
+      protectionErrorBox.textContent = msg || '';
+      protectionErrorBox.style.display = msg ? 'block' : 'none';
+    }
 
     function escapeHtml(str) {
       return String(str)
@@ -945,15 +985,34 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      mostrarErroProtecao('');
       publishBtn.disabled = true;
       publishBtn.textContent = 'Publicando...';
 
       const loggedUser = getStoredDiscordUser();
+      const titleVal = document.getElementById('title').value.trim();
+      const gameVal = document.getElementById('game').value.trim();
+      const codeVal = document.getElementById('code').value.trim();
+
+      if (!gameVal || /^\d+$/.test(gameVal) || REGEX_LINK_PROIBIDO.test(gameVal)) {
+        mostrarErroProtecao('Informe apenas o nome de um jogo válido do Roblox (sem link ou número solto).');
+        publishBtn.disabled = false;
+        publishBtn.textContent = 'Publicar Script';
+        return;
+      }
+
+      if (!codeVal || REGEX_LINK_PROIBIDO.test(codeVal)) {
+        mostrarErroProtecao('Envie apenas um código de script válido, sem links ou conteúdos proibidos.');
+        publishBtn.disabled = false;
+        publishBtn.textContent = 'Publicar Script';
+        return;
+      }
 
       const payload = {
-        title: document.getElementById('title').value.trim(),
-        game: document.getElementById('game').value.trim(),
-        code: document.getElementById('code').value.trim(),
+        title: titleVal,
+        game: gameVal,
+        code: codeVal,
+        description: null,
         author: loggedUser?.username || ''
       };
 
@@ -966,27 +1025,26 @@
           body: JSON.stringify(payload)
         });
 
+        const data = await res.json().catch(() => ({}));
+
         if (res.ok) {
-          let createdItem = payload;
-          try {
-            const createdJson = await res.json();
-            if (createdJson && (createdJson._id || createdJson.title)) {
-              createdItem = createdJson;
-            }
-          } catch (_) {}
+          const createdItem = data && (data._id || data.title) ? data : payload;
 
           if (mediaToAttach) {
             saveScriptMediaForItem(createdItem, mediaToAttach);
           }
 
+          mostrarErroProtecao('');
           form.reset();
           resetDraftMedia();
           setDrawerOpen(false);
           await loadScripts();
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } else {
-          alert('Erro ao publicar script');
+          mostrarErroProtecao(data.error || 'Envio bloqueado pela proteção do site.');
         }
+      } catch (_) {
+        mostrarErroProtecao('Erro de conexão ao enviar o script.');
       } finally {
         publishBtn.disabled = false;
         publishBtn.textContent = 'Publicar Script';
