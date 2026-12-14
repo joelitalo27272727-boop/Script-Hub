@@ -861,6 +861,9 @@
     const REGEX_LINK_PROIBIDO =
       /(https?:\/\/|ftp:\/\/|www\.|discord\.gg\/|t\.me\/|\b[a-z0-9-]+\.(com|net|org|io|gg|xyz|top|me|tv|br|info|biz)\b|<\s*script|javascript:|on\w+\s*=)/i;
 
+    const REGEX_ATAQUE_NO_CORPO_DO_SCRIPT =
+      /(discord\.gg\/|t\.me\/|<\s*script|javascript:|on\w+\s*=)/i;
+
     function mostrarErroProtecao(msg) {
       if (!protectionErrorBox) return;
       protectionErrorBox.textContent = msg || '';
@@ -1001,8 +1004,8 @@
         return;
       }
 
-      if (!codeVal || REGEX_LINK_PROIBIDO.test(codeVal)) {
-        mostrarErroProtecao('Envie apenas um código de script válido, sem links ou conteúdos proibidos.');
+      if (!codeVal || REGEX_ATAQUE_NO_CORPO_DO_SCRIPT.test(codeVal)) {
+        mostrarErroProtecao('Envie um código de script válido, sem convites/links proibidos ou códigos perigosos.');
         publishBtn.disabled = false;
         publishBtn.textContent = 'Publicar Script';
         return;
