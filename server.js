@@ -1,7 +1,16 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const path = require('path');
-const { validarEnvioScript, limparItensProibidos } = require('./protecaoScriptHub');
+
+let protecao;
+try {
+  protecao = require('./protecaoScriptHub');
+} catch (err) {
+  console.error('Erro ao carregar ./protecaoScriptHub.js:', err);
+  process.exit(1);
+}
+
+const { validarEnvioScript, limparItensProibidos } = protecao;
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -23,7 +32,7 @@ const scriptSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-const Script = mongoose.model('Script', scriptSchema);
+const Script = mongoose.models.Script || mongoose.model('Script', scriptSchema);
 
 async function limparProibidosNoBanco() {
   try {
@@ -49,13 +58,14 @@ app.get('/api/scripts', async (req, res) => {
     const scripts = await Script.find().sort({ createdAt: -1 });
     const limpos = limparItensProibidos(scripts.map((item) => item.toObject())).map((item) => ({
       _id: item._id,
-      title: item.game,
+      title: item.title || item.game,
       game: item.game,
       code: item.code,
       createdAt: item.createdAt
     }));
     res.json(limpos);
   } catch (err) {
+    console.error('Erro ao buscar scripts:', err);
     res.status(500).json({ error: 'Erro ao buscar scripts' });
   }
 });
@@ -72,8 +82,11 @@ app.post('/api/scripts', async (req, res) => {
       return res.status(400).json({ error: validacao.erro });
     }
 
+    const tituloBruto = String(req.body?.title || '').trim();
+    const tituloFinal = tituloBruto || validacao.dadosLimpos.game;
+
     const created = await Script.create({
-      title: validacao.dadosLimpos.game,
+      title: tituloFinal,
       game: validacao.dadosLimpos.game,
       code: validacao.dadosLimpos.code,
       description: null,
@@ -82,23 +95,28 @@ app.post('/api/scripts', async (req, res) => {
 
     res.status(201).json({
       _id: created._id,
-      title: created.game,
+      title: created.title,
       game: created.game,
       code: created.code,
       createdAt: created.createdAt
     });
   } catch (err) {
+    console.error('Erro ao salvar script:', err);
     res.status(500).json({ error: 'Erro ao salvar script' });
   }
 });
 
 app.post('/api/scripts/limpar-proibidos', async (req, res) => {
-  await limparProibidosNoBanco();
-  const total = await Script.countDocuments();
-  res.json({ ok: true, totalRestante: total });
+  try {
+    await limparProibidosNoBanco();
+    const total = await Script.countDocuments();
+    res.json({ ok: true, totalRestante: total });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao limpar itens proibidos' });
+  }
 });
 
-app.get('*', (req, res) => {
+app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
@@ -109,4 +127,7 @@ mongoose
     await limparProibidosNoBanco();
     app.listen(PORT, () => console.log(`Servidor rodando na porta ${PORT}`));
   })
-  .catch((err) => console.error('Erro ao conectar no MongoDB:', err));
+  .catch((err) => {
+    console.error('Erro ao conectar no MongoDB:', err);
+    process.exit(1);
+  });
