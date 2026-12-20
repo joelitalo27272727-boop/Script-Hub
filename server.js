@@ -1,402 +1,163 @@
+'use strict';
 const express = require('express');
-const mongoose = require('mongoose');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const session = require('express-session');
+const passport = require('passport');
+const GoogleStrategy = require('passport-google-oauth20').Strategy;
+const multer = require('multer');
+const sharp = require('sharp');
+const Database = require('better-sqlite3');
 const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
-const MONGO_URI =
-  process.env.MONGO_URI ||
-  'mongodb+srv://Joel:wD0NqruXlKR6dxla@cluster0.xfofrw4.mongodb.net/scripthub?retryWrites=true&w=majority';
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+const PROD = process.env.NODE_ENV === 'production';
+const GOOGLE_READY = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.APP_URL);
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+if (PROD && !process.env.SESSION_SECRET) throw new Error('Configure SESSION_SECRET em produção.');
+
+const db = new Database(path.join(DATA_DIR, 'scripthub.sqlite'));
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+db.exec(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,google_id TEXT UNIQUE NOT NULL,display_name TEXT NOT NULL,email TEXT NOT NULL,avatar TEXT,created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS scripts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,code TEXT NOT NULL,cover TEXT,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS scripts_created ON scripts(created_at DESC);
+CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT NOT NULL,expire INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_expire ON sessions(expire);`);
+
+class SQLiteStore extends session.Store {
+  get(sid, cb) {
+    try { const row = db.prepare('SELECT sess,expire FROM sessions WHERE sid=?').get(sid); if (!row || row.expire <= Date.now()) { db.prepare('DELETE FROM sessions WHERE sid=?').run(sid); return cb(null, null); } cb(null, JSON.parse(row.sess)); }
+    catch (e) { cb(e); }
+  }
+  set(sid, sess, cb = () => {}) {
+    try { const exp = sess.cookie?.expires ? new Date(sess.cookie.expires).getTime() : Date.now() + 604800000; db.prepare('INSERT INTO sessions VALUES(?,?,?) ON CONFLICT(sid) DO UPDATE SET sess=excluded.sess,expire=excluded.expire').run(sid, JSON.stringify(sess), exp); cb(null); }
+    catch (e) { cb(e); }
+  }
+  destroy(sid, cb = () => {}) { try { db.prepare('DELETE FROM sessions WHERE sid=?').run(sid); cb(null); } catch (e) { cb(e); } }
+  touch(sid, sess, cb = () => {}) { this.set(sid, sess, cb); }
+}
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use(helmet({ contentSecurityPolicy: { directives: {
+  defaultSrc: ["'self'"], baseUri: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"],
+  scriptSrc: ["'self'"], styleSrc: ["'self'", 'https://fonts.googleapis.com'], fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+  imgSrc: ["'self'", 'data:', 'https://*.googleusercontent.com'], connectSrc: ["'self'"], formAction: ["'self'", 'https://accounts.google.com']
+} } }));
+app.use(express.json({ limit: '120kb' }));
+app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true }));
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'deny', maxAge: PROD ? '1h' : 0 }));
+app.use('/api', rateLimit({ windowMs: 60000, limit: 90, standardHeaders: 'draft-7', legacyHeaders: false }));
+app.use(session({ name: 'script_hub_session', secret: process.env.SESSION_SECRET || 'local-only-change-before-deploy', store: new SQLiteStore(), resave: false, saveUninitialized: false, rolling: true, cookie: { httpOnly: true, secure: PROD, sameSite: 'lax', maxAge: 604800000 } }));
+app.use(passport.initialize());
+app.use(passport.session());
+passport.serializeUser((user, done) => done(null, user.id));
+passport.deserializeUser((id, done) => { try { done(null, db.prepare('SELECT id,display_name,email,avatar FROM users WHERE id=?').get(id) || false); } catch (e) { done(e); } });
 
-app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+if (GOOGLE_READY) passport.use(new GoogleStrategy({
+  clientID: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  callbackURL: `${process.env.APP_URL.replace(/\/$/, '')}/auth/google/callback`, state: true
+}, (_access, _refresh, profile, done) => {
+  try {
+    const email = profile.emails?.find(x => x.verified !== false)?.value || profile.emails?.[0]?.value;
+    if (!email) return done(null, false);
+    const id = crypto.randomUUID();
+    db.prepare(`INSERT INTO users(id,google_id,display_name,email,avatar,created_at) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(google_id) DO UPDATE SET display_name=excluded.display_name,email=excluded.email,avatar=excluded.avatar`)
+      .run(id, profile.id, String(profile.displayName || 'Membro Script Hub').slice(0,80), email, profile.photos?.[0]?.value || null, new Date().toISOString());
+    done(null, db.prepare('SELECT id,display_name,email,avatar FROM users WHERE google_id=?').get(profile.id));
+  } catch (e) { done(e); }
+}));
 
-  const isHttps =
-    req.secure ||
-    String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
-  if (isHttps) {
-    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  }
+const authLimit = rateLimit({ windowMs: 600000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false });
+const publishLimit = rateLimit({ windowMs: 900000, limit: 4, message: { error: 'Muitas publicações em pouco tempo. Aguarde alguns minutos.' }, standardHeaders: 'draft-7', legacyHeaders: false });
+function sameOrigin(req, res, next) {
+  if (!req.get('origin')) return next();
+  try { if (new URL(req.get('origin')).host !== (req.get('x-forwarded-host') || req.get('host'))) return res.status(403).json({ error: 'Origem não autorizada.' }); next(); }
+  catch { res.status(403).json({ error: 'Origem inválida.' }); }
+}
+function loggedIn(req, res, next) { return req.isAuthenticated?.() ? next() : res.status(401).json({ error: 'Entre com Google para publicar scripts.' }); }
+function validateTitle(input) {
+  const title = String(input || '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+  if (title.length < 3 || title.length > 56) return 'O nome deve ter de 3 a 56 caracteres.';
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} _().-]*$/u.test(title) || !/[\p{L}]{2}/u.test(title)) return 'Use um nome legível, com letras e números. Links e símbolos especiais não são permitidos.';
+  const lower = title.toLocaleLowerCase('pt-BR');
+  if (/(https?:|www\.|discord\.gg|t\.me|\.com\b|\.net\b)/i.test(lower)) return 'Links não são permitidos no nome.';
+  if (/(.)\1{4,}|qwerty|asdfgh|zxcvbn|lorem ipsum/i.test(lower)) return 'Esse nome parece aleatório. Escolha um nome que identifique o script.';
+  const letters = lower.match(/\p{L}/gu) || [], vowels = lower.match(/[aeiouáéíóúâêôãõ]/giu) || [];
+  if (letters.length >= 7 && vowels.length / letters.length < .2 && !title.includes(' ')) return 'Esse nome parece aleatório. Use um nome legível.';
+  if (/phishing|keylogger|stealer|token\s*logger|roubar\s*conta|ddos|golpe|scam|porn|nude/i.test(lower)) return 'Nome bloqueado pelas regras da comunidade.';
+  return { title };
+}
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, cb) => {
+  if (!['image/jpeg','image/png','image/webp'].includes(file.mimetype)) return cb(new Error('Use uma capa JPG, PNG ou WEBP válida. SVG e arquivos disfarçados são bloqueados.'));
+  cb(null, true);
+} });
 
-  next();
+app.get('/health', (_req, res) => res.json({ ok: true, service: 'Script Hub' }));
+app.get('/api/me', (req, res) => res.json({ authenticated: !!req.user, googleConfigured: GOOGLE_READY, user: req.user ? { id:req.user.id, name:req.user.display_name, email:req.user.email, avatar:req.user.avatar } : null }));
+app.get('/auth/google', authLimit, (req, res, next) => { if (!GOOGLE_READY) return res.redirect('/?auth=setup'); passport.authenticate('google', { scope:['profile','email'], prompt:'select_account' })(req,res,next); });
+app.get('/auth/google/callback', authLimit, (req,res,next) => {
+  if (!GOOGLE_READY) return res.redirect('/?auth=setup');
+  passport.authenticate('google', { failureRedirect:'/?auth=failed' }, (err,user) => {
+    if (err || !user) return res.redirect('/?auth=failed');
+    req.logIn(user, e => e ? next(e) : res.redirect('/?login=success'));
+  })(req,res,next);
 });
-
-const CAMINHOS_BLOQUEADOS = [
-  /^\/\.env/i,
-  /^\/\.git/i,
-  /^\/\.svn/i,
-  /^\/\.hg/i,
-  /^\/\.DS_Store$/i,
-  /^\/package(-lock)?\.json$/i,
-  /^\/yarn\.lock$/i,
-  /^\/composer\.json$/i,
-  /^\/config(\/|\.|$)/i
-];
-
-app.use((req, res, next) => {
-  const rotaLimpa = decodeURIComponent(req.path || '/');
-  const temPontoOculto = rotaLimpa
-    .split('/')
-    .some((parte) => parte.startsWith('.') && parte !== '.well-known');
-
-  if (temPontoOculto || CAMINHOS_BLOQUEADOS.some((rx) => rx.test(rotaLimpa))) {
-    return res.status(404).type('text/plain').send('Not Found');
-  }
-
-  next();
+app.post('/auth/logout', sameOrigin, (req,res,next) => req.logout(err => {
+  if (err) return next(err);
+  req.session.destroy(e => { if (e) return next(e); res.clearCookie('script_hub_session', { httpOnly:true, secure:PROD, sameSite:'lax' }); res.json({ ok:true }); });
+}));
+app.get('/api/scripts', (req,res) => {
+  const q = String(req.query.q || '').trim().slice(0,56);
+  const rows = q
+    ? db.prepare("SELECT s.id,s.title,s.cover,s.created_at,u.display_name AS author FROM scripts s JOIN users u ON u.id=s.user_id WHERE s.title LIKE ? ORDER BY s.created_at DESC LIMIT 60").all(`%${q}%`)
+    : db.prepare('SELECT s.id,s.title,s.cover,s.created_at,u.display_name AS author FROM scripts s JOIN users u ON u.id=s.user_id ORDER BY s.created_at DESC LIMIT 60').all();
+  res.json(rows);
 });
-
-app.use(express.json({ limit: '200kb' }));
-app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore' }));
-
-const rateLimitMap = new Map();
-
-const PALAVRAS_PROIBIDAS = [
-  'cu', 'cuzinho', 'cusao', 'cuzao', 'porra', 'caralho', 'buceta', 'piroca',
-  'puta', 'putaria', 'viado', 'arrombado', 'desgraca', 'fdp', 'xvideos',
-  'pornhub', 'xnxx', 'redtube', 'onlyfans', 'cam4', 'porn', 'nude', 'nudes',
-  'hentai', 'escort', 'cassino', 'tigrinho', 'pix gratis', 'hackear',
-  'phishing', 'scam', 'free robux', 'robux gratis', 'keylogger', 'trojan',
-  'ddos', 'testando', 'teste', 'asdf', 'qwerty', '123', '1234', '12345',
-  '123456', '1123123'
-];
-
-const PADROES_ATAQUE_E_PROIBIDOS = [
-  /<\s*script\b/i,
-  /<\s*\/?\s*(iframe|object|embed|link|meta|style|svg|img|body|html|form)\b/i,
-  /javascript\s*:/i,
-  /vbscript\s*:/i,
-  /data\s*:\s*text\/html/i,
-  /on(load|error|click|mouseover|focus|submit|change|input|keydown|keyup)\s*=/i,
-  /document\.(cookie|write|location)/i,
-  /window\.(location|open)/i,
-  /\b(DROP|TRUNCATE|ALTER|DELETE|INSERT|UPDATE)\s+(TABLE|DATABASE|FROM|INTO)\b/i,
-  /\bUNION\s+(ALL\s+)?SELECT\b/i,
-  /\b(OR|AND)\s+1\s*=\s*1\b/i,
-  /\bos\s*\.\s*execute\b/i,
-  /\bio\s*\.\s*popen\b/i,
-  /\bgetfenv\s*\(/i,
-  /\bsetfenv\s*\(/i,
-  /\bdebug\s*\.\s*(sethook|getinfo|setlocal|upvalue)\b/i,
-  /\b\d{1,3}(\.\d{1,3}){3}\b/,
-  /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i,
-  /(discord\.gg\/|t\.me\/|bit\.ly\/|tinyurl\.com\/)/i
-];
-
-const PADROES_URL_SOLTA = [
-  /(https?:\/\/|ftp:\/\/|www\.)/i,
-  /\b[a-z0-9-]+\.(com|net|org|io|gg|xyz|top|me|tv|br|info|biz|co|tk|ml|ga|cf|gq|ru|cn)\b/i
-];
-
-const PADROES_LOADSTRING_EXECUTOR = [
-  /\bloadstring\s*\(\s*game\s*:\s*HttpGet(Async)?\s*\(\s*["']https?:\/\/[^"'\s)]+["']\s*\)\s*\)\s*(\(\s*\))?/i,
-  /\bloadstring\s*\(\s*syn\s*\.\s*request\b/i,
-  /\bloadstring\s*\(\s*(http|request)\s*\.\s*(get|request)\b/i
-];
-
-const PADROES_SCRIPT_LUAU = [
-  /\bloadstring\s*\(/i,
-  /\bgame\s*:\s*GetService\s*\(/i,
-  /\bgame\s*\.\s*(Players|Workspace|ReplicatedStorage|Lighting|RunService|TweenService)\b/i,
-  /\blocal\s+[a-z_][a-z0-9_]*\s*=/i,
-  /\bfunction\s+[a-z_][a-z0-9_]*\s*\(/i,
-  /\bfunction\s*\(/i,
-  /\btask\s*\.\s*(wait|spawn|delay)\s*\(/i,
-  /\bInstance\s*\.\s*new\s*\(/i,
-  /\bgetgenv\s*\(\s*\)/i,
-  /\bHttpGet(Async)?\s*\(/i,
-  /\bFireServer\s*\(/i,
-  /\bInvokeServer\s*\(/i,
-  /\b(while|for|repeat)\b[\s\S]*\b(do|until)\b/i,
-  /\bif\b[\s\S]*\bthen\b/i
-];
-
-function textoSimples(valor) {
-  return typeof valor === 'string' || typeof valor === 'number';
-}
-
-function normalizarTexto(texto) {
-  return String(texto || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
-
-function ehLoadstringExecutorValido(codigo) {
-  const texto = String(codigo || '').trim();
-  if (!texto || texto.length > 50000) return false;
-  return PADROES_LOADSTRING_EXECUTOR.some((rx) => rx.test(texto));
-}
-
-function removerUrlsDeLoadstringExecutor(codigo) {
-  return String(codigo || '').replace(
-    /(\bloadstring\s*\(\s*game\s*:\s*HttpGet(?:Async)?\s*\(\s*["'])https?:\/\/[^"'\s)]+(["']\s*\)\s*\)\s*(?:\(\s*\))?)/gi,
-    '$1executor-loader$2'
-  );
-}
-
-function contemAtaqueOuProibido(texto, permitirLoadstringExecutor = false) {
-  const bruto = String(texto || '');
-  if (PADROES_ATAQUE_E_PROIBIDOS.some((regex) => regex.test(bruto))) {
-    return true;
-  }
-
-  const textoParaChecarUrl = permitirLoadstringExecutor
-    ? removerUrlsDeLoadstringExecutor(bruto)
-    : bruto;
-
-  return PADROES_URL_SOLTA.some((regex) => regex.test(textoParaChecarUrl));
-}
-
-function contemPalavraProibida(texto) {
-  const norm = normalizarTexto(texto);
-  for (const palavra of PALAVRAS_PROIBIDAS) {
-    const pNorm = normalizarTexto(palavra);
-    if (!pNorm) continue;
-    const escaped = pNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
-    if (regex.test(norm)) return true;
-  }
-  return false;
-}
-
-function soNumeroOuSimbolo(texto) {
-  const limpo = String(texto || '').trim();
-  return /^[\d\s\-_.,!@#$%^&*()+=[\]{}|\\:;"'<>?/~`]+$/.test(limpo);
-}
-
-function jogoRobloxValido(jogoBruto) {
-  if (!textoSimples(jogoBruto)) return false;
-  const jogo = String(jogoBruto).trim();
-  if (jogo.length < 2 || jogo.length > 60) return false;
-  if (/^\d+$/.test(jogo) || soNumeroOuSimbolo(jogo)) return false;
-  if (contemAtaqueOuProibido(jogo, false) || contemPalavraProibida(jogo)) return false;
-  if (!/^[a-zA-ZÀ-ÿ0-9\s'!:.-]+$/.test(jogo)) return false;
-
-  const norm = normalizarTexto(jogo).replace(/\s+/g, ' ');
-  const palavras = norm.split(' ').filter((p) => /^[a-z0-9]{2,}$/.test(p));
-  return palavras.length >= 2;
-}
-
-function scriptLuauValido(codigoBruto) {
-  if (!textoSimples(codigoBruto)) return false;
-  const codigo = String(codigoBruto).trim();
-  if (codigo.length < 10 || codigo.length > 50000) return false;
-  if (soNumeroOuSimbolo(codigo)) return false;
-
-  const executorValido = ehLoadstringExecutorValido(codigo);
-  if (contemAtaqueOuProibido(codigo, executorValido) || contemPalavraProibida(codigo)) {
-    return false;
-  }
-
-  if (executorValido) return true;
-
-  let matches = 0;
-  for (const regex of PADROES_SCRIPT_LUAU) {
-    if (regex.test(codigo)) matches++;
-  }
-  return matches >= 1;
-}
-
-function tituloValido(tituloBruto, jogoFallback) {
-  if (!textoSimples(tituloBruto)) return jogoFallback;
-  const titulo = String(tituloBruto).trim();
-  if (!titulo || titulo.length > 80) return jogoFallback;
-  if (soNumeroOuSimbolo(titulo)) return jogoFallback;
-  if (contemAtaqueOuProibido(titulo, false) || contemPalavraProibida(titulo)) return jogoFallback;
-  return titulo;
-}
-
-function verificarRateLimit(ip, limite = 5, janelaMs = 60 * 1000) {
-  const agora = Date.now();
-  const chave = ip || 'unknown';
-  const historico = (rateLimitMap.get(chave) || []).filter((ts) => agora - ts < janelaMs);
-
-  if (historico.length >= limite) {
-    return { ok: false, erro: 'Muitos envios seguidos. Espere 1 minuto para tentar de novo.' };
-  }
-
-  historico.push(agora);
-  rateLimitMap.set(chave, historico);
-  return { ok: true };
-}
-
-function validarEnvioScript(dados, ip) {
-  const limitCheck = verificarRateLimit(ip);
-  if (!limitCheck.ok) {
-    return { permitido: false, erro: limitCheck.erro };
-  }
-
-  if (!dados || typeof dados !== 'object' || Array.isArray(dados)) {
-    return { permitido: false, erro: 'Formato de envio inválido.' };
-  }
-
-  if (!textoSimples(dados.game) || !textoSimples(dados.code)) {
-    return {
-      permitido: false,
-      erro: 'Envio inválido: os campos de jogo e código devem ser texto.'
-    };
-  }
-
-  const jogo = String(dados.game).trim();
-  const codigo = String(dados.code).trim();
-
-  if (!jogoRobloxValido(jogo)) {
-    return {
-      permitido: false,
-      erro: 'Jogo bloqueado: informe apenas um nome válido de jogo do Roblox (sem links, números soltos ou palavras proibidas).'
-    };
-  }
-
-  if (!scriptLuauValido(codigo)) {
-    return {
-      permitido: false,
-      erro: 'Código bloqueado: envie um script Luau/Roblox válido (como loadstring(game:HttpGet("...")))(), sem links soltos ou comandos proibidos.'
-    };
-  }
-
-  return {
-    permitido: true,
-    dadosLimpos: {
-      game: jogo,
-      code: codigo,
-      description: null,
-      descriptionStatus: 'private_beta'
+app.get('/api/scripts/:id', (req,res) => {
+  const row = db.prepare('SELECT s.id,s.user_id,s.title,s.code,s.cover,s.created_at,u.display_name AS author FROM scripts s JOIN users u ON u.id=s.user_id WHERE s.id=?').get(req.params.id);
+  row ? res.json(row) : res.status(404).json({ error:'Script não encontrado.' });
+});
+app.post('/api/scripts', sameOrigin, loggedIn, publishLimit, upload.single('cover'), async (req,res,next) => {
+  let savedCover = null;
+  try {
+    const valid = validateTitle(req.body.title);
+    if (typeof valid === 'string') return res.status(400).json({ error:valid });
+    const code = String(req.body.code || '').trim();
+    if (code.length < 10 || code.length > 100000) return res.status(400).json({ error:'O código deve ter de 10 a 100.000 caracteres.' });
+    if (/<\s*(script|iframe|object|embed)\b|javascript\s*:|onerror\s*=/i.test(code)) return res.status(400).json({ error:'O código contém marcação web ativa. O Script Hub armazena scripts como texto e nunca os executa.' });
+    if (db.prepare('SELECT COUNT(*) AS n FROM scripts WHERE user_id=?').get(req.user.id).n >= 30) return res.status(429).json({ error:'Cada conta pode manter até 30 publicações.' });
+    if (req.file) {
+      const meta = await sharp(req.file.buffer, { failOn:'error', limitInputPixels:25000000 }).metadata();
+      if (!['jpeg','png','webp'].includes(meta.format) || !meta.width || !meta.height || meta.width * meta.height > 25000000) return res.status(400).json({ error:'A imagem não é válida ou excede o limite de resolução.' });
+      const filename = `${crypto.randomUUID()}.webp`;
+      await sharp(req.file.buffer).rotate().resize({ width:1600, height:1100, fit:'inside', withoutEnlargement:true }).webp({ quality:84 }).toFile(path.join(UPLOAD_DIR,filename));
+      savedCover = `/uploads/${filename}`;
     }
-  };
-}
-
-function limparItensProibidos(listaScripts) {
-  if (!Array.isArray(listaScripts)) return [];
-  return listaScripts.filter((item) => {
-    const jogo = String(item?.game || item?.title || '').trim();
-    const codigo = String(item?.code || '').trim();
-    return jogoRobloxValido(jogo) && scriptLuauValido(codigo);
-  });
-}
-
-const scriptSchema = new mongoose.Schema(
-  {
-    title: { type: String, required: true, trim: true },
-    game: { type: String, required: true, trim: true },
-    code: { type: String, required: true },
-    description: { type: String, default: null },
-    descriptionStatus: { type: String, default: 'private_beta' }
-  },
-  { timestamps: true }
-);
-
-const Script = mongoose.models.Script || mongoose.model('Script', scriptSchema);
-
-async function limparProibidosNoBanco() {
-  try {
-    const todos = await Script.find({});
-    const validos = limparItensProibidos(todos.map((item) => item.toObject()));
-    const idsValidos = new Set(validos.map((item) => String(item._id)));
-
-    const idsParaApagar = todos
-      .filter((doc) => !idsValidos.has(String(doc._id)))
-      .map((doc) => doc._id);
-
-    if (idsParaApagar.length > 0) {
-      await Script.deleteMany({ _id: { $in: idsParaApagar } });
-      console.log(`Apagados ${idsParaApagar.length} itens proibidos do MongoDB.`);
-    }
-  } catch (err) {
-    console.error('Erro ao limpar itens proibidos:', err);
-  }
-}
-
-app.get('/api/scripts', async (req, res) => {
-  try {
-    const scripts = await Script.find().sort({ createdAt: -1 });
-    const limpos = limparItensProibidos(scripts.map((item) => item.toObject())).map((item) => ({
-      _id: item._id,
-      title: tituloValido(item.title, item.game),
-      game: item.game,
-      code: item.code,
-      createdAt: item.createdAt
-    }));
-    res.json(limpos);
-  } catch (err) {
-    console.error('Erro ao buscar scripts:', err);
-    res.status(500).json({ error: 'Erro ao buscar scripts' });
-  }
+    const id = crypto.randomUUID(), created = new Date().toISOString();
+    db.prepare('INSERT INTO scripts VALUES(?,?,?,?,?,?)').run(id,req.user.id,valid.title,code,savedCover,created);
+    res.status(201).json({ id,title:valid.title,cover:savedCover,created_at:created,author:req.user.display_name });
+  } catch (e) { if (savedCover) fs.promises.unlink(path.join(UPLOAD_DIR,path.basename(savedCover))).catch(()=>{}); next(e); }
 });
-
-app.post('/api/scripts', async (req, res) => {
-  try {
-    const ip =
-      req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
-      req.socket?.remoteAddress ||
-      'unknown';
-
-    const validacao = validarEnvioScript(req.body, ip);
-    if (!validacao.permitido) {
-      return res.status(400).json({ error: validacao.erro });
-    }
-
-    const tituloFinal = tituloValido(req.body?.title, validacao.dadosLimpos.game);
-
-    const created = await Script.create({
-      title: tituloFinal,
-      game: validacao.dadosLimpos.game,
-      code: validacao.dadosLimpos.code,
-      description: null,
-      descriptionStatus: 'private_beta'
-    });
-
-    res.status(201).json({
-      _id: created._id,
-      title: created.title,
-      game: created.game,
-      code: created.code,
-      createdAt: created.createdAt
-    });
-  } catch (err) {
-    console.error('Erro ao salvar script:', err);
-    res.status(500).json({ error: 'Erro ao salvar script' });
-  }
+app.delete('/api/scripts/:id', sameOrigin, loggedIn, (req,res) => {
+  const row = db.prepare('SELECT id,cover FROM scripts WHERE id=? AND user_id=?').get(req.params.id,req.user.id);
+  if (!row) return res.status(404).json({ error:'Publicação não encontrada ou não pertence à sua conta.' });
+  db.prepare('DELETE FROM scripts WHERE id=?').run(row.id);
+  if (row.cover) fs.promises.unlink(path.join(UPLOAD_DIR,path.basename(row.cover))).catch(()=>{});
+  res.json({ ok:true });
 });
-
-app.post('/api/scripts/limpar-proibidos', async (req, res) => {
-  try {
-    await limparProibidosNoBanco();
-    const total = await Script.countDocuments();
-    res.json({ ok: true, totalRestante: total });
-  } catch (err) {
-    console.error('Erro ao limpar itens proibidos:', err);
-    res.status(500).json({ error: 'Erro ao limpar itens proibidos' });
-  }
+app.use((err,_req,res,_next) => {
+  if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error:'A capa pode ter no máximo 4 MB.' });
+  if (/unsupported image format|Input buffer contains unsupported image format/i.test(err.message || '')) return res.status(400).json({ error:'O arquivo enviado não é uma imagem válida.' });
+  console.error('Script Hub:',err.message);
+  res.status(400).json({ error: err.message?.startsWith('Use uma capa') ? err.message : 'Não foi possível processar a publicação.' });
 });
-
-app.use((req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
-
-app.use((err, req, res, next) => {
-  if (err?.type === 'entity.parse.failed') {
-    return res.status(400).json({ error: 'JSON inválido na requisição.' });
-  }
-  console.error('Erro inesperado no servidor:', err);
-  res.status(500).json({ error: 'Erro interno do servidor.' });
-});
-
-mongoose
-  .connect(MONGO_URI)
-  .then(async () => {
-    console.log('Conectado ao MongoDB Atlas');
-    await limparProibidosNoBanco();
-    app.listen(PORT, () => console.log(`Servidor rodando na porta ${PORT}`));
-  })
-  .catch((err) => {
-    console.error('Erro ao conectar no MongoDB:', err);
-    process.exit(1);
-  });
+setInterval(() => db.prepare('DELETE FROM sessions WHERE expire<=?').run(Date.now()), 3600000).unref();
+app.listen(PORT,'0.0.0.0',() => console.log(`Script Hub na porta ${PORT}. Google OAuth: ${GOOGLE_READY ? 'configurado' : 'aguardando configuração'}.`));
