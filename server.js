@@ -102,6 +102,7 @@ if (DISCORD_READY) passport.use(new DiscordStrategy({
 
 const authLimit = rateLimit({ windowMs: 600000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false });
 const publishLimit = rateLimit({ windowMs: 900000, limit: 4, message: { error: 'Muitas publicações em pouco tempo. Aguarde alguns minutos.' }, standardHeaders: 'draft-7', legacyHeaders: false });
+const profileLimit = rateLimit({ windowMs: 900000, limit: 12, message: { error: 'Muitas alterações de perfil em pouco tempo. Tente novamente mais tarde.' }, standardHeaders: 'draft-7', legacyHeaders: false });
 function sameOrigin(req, res, next) {
   const source = req.get('origin') || req.get('referer');
   if (!source) return res.status(403).json({ error: 'A origem da solicitação não pôde ser verificada.' });
@@ -137,7 +138,7 @@ const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSiz
   if (!['image/jpeg','image/png','image/webp','image/gif'].includes(file.mimetype)) return cb(new Error('Use JPG, PNG, WEBP ou GIF.'));
   cb(null,true);
 }});
-app.put('/api/profile', sameOrigin, loggedIn, (req,res) => {
+app.put('/api/profile', sameOrigin, loggedIn, profileLimit, (req,res) => {
   const name = String(req.body?.name || '').normalize('NFKC').trim().replace(/\s+/g,' ');
   const fontFamily = String(req.body?.fontFamily || 'DM Sans');
   const fontSize = Number(req.body?.fontSize);
@@ -147,7 +148,7 @@ app.put('/api/profile', sameOrigin, loggedIn, (req,res) => {
   db.prepare('UPDATE users SET display_name=?,font_family=?,font_size=? WHERE id=?').run(name,fontFamily,fontSize,req.user.id);
   res.json({ok:true,user:db.prepare('SELECT id,display_name,email,avatar,custom_avatar,font_family,font_size FROM users WHERE id=?').get(req.user.id)});
 });
-app.post('/api/profile/avatar', sameOrigin, loggedIn, avatarUpload.single('avatar'), async (req,res,next) => {
+app.post('/api/profile/avatar', sameOrigin, loggedIn, profileLimit, avatarUpload.single('avatar'), async (req,res,next) => {
   let saved = null;
   try {
     if (!req.file) return res.status(400).json({error:'Escolha uma imagem de perfil.'});
@@ -168,7 +169,7 @@ app.post('/api/profile/avatar', sameOrigin, loggedIn, avatarUpload.single('avata
     res.json({ok:true,avatar:saved});
   } catch(e) { if(saved) fs.promises.unlink(path.join(UPLOAD_DIR,path.basename(saved))).catch(()=>{}); next(e); }
 });
-app.delete('/api/profile/avatar', sameOrigin, loggedIn, (req,res) => {
+app.delete('/api/profile/avatar', sameOrigin, loggedIn, profileLimit, (req,res) => {
   const old=db.prepare('SELECT custom_avatar FROM users WHERE id=?').get(req.user.id)?.custom_avatar;
   db.prepare('UPDATE users SET custom_avatar=NULL WHERE id=?').run(req.user.id);
   if(old && old.startsWith('/uploads/avatar-')) fs.promises.unlink(path.join(UPLOAD_DIR,path.basename(old))).catch(()=>{});
