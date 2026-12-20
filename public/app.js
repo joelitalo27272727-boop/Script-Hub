@@ -5,8 +5,8 @@ const form = $('#publish-form'), titleInput=$('#title'), codeInput=$('#code'), c
 const esc = (s='') => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(message){const el=$('#toast');el.textContent=message;el.classList.add('show');clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.classList.remove('show'),2800)}
 async function api(url,options={}){const res=await fetch(url,{credentials:'same-origin',...options});let data={};try{data=await res.json()}catch{}if(!res.ok)throw new Error(data.error||'Não foi possível concluir a ação.');return data}
-function renderAccount(){const root=$('#account-area');if(state.user){root.innerHTML='<div class="user-chip">'+(state.user.avatar?'<img src="'+esc(state.user.avatar)+'" alt="">':'')+'<span>'+esc(state.user.name)+'</span><button class="logout-btn" id="logout">Sair</button></div>';$('#logout').addEventListener('click',logout)}else{root.innerHTML='<a class="google-btn" href="/auth/google"><span class="google-g">G</span> Entrar com Google</a>'}}
-async function loadMe(){try{const data=await api('/api/me');state.user=data.user;renderAccount();if(!data.googleConfigured)$('#publish-button').title='Configure o login Google para publicar';}catch{renderAccount()}}
+function renderAccount(){const root=$('#account-area');if(state.user){root.innerHTML='<div class="user-chip">'+(state.user.avatar?'<img src="'+esc(state.user.avatar)+'" alt="">':'')+'<span>'+esc(state.user.name)+'</span><button class="logout-btn" id="logout">Sair</button></div>';$('#logout').addEventListener('click',logout)}else{root.innerHTML='<div class="login-options"><a class="google-btn" href="/auth/google"><span class="google-g">G</span> Google</a><a class="discord-btn" href="/auth/discord">Discord</a></div>'}}
+async function loadMe(){try{const data=await api('/api/me');state.user=data.user;renderAccount();if(!data.googleConfigured&&!data.discordConfigured)$('#publish-button').title='Configure Google ou Discord para publicar';}catch{renderAccount()}}
 async function loadScripts(){const q=$('#search').value.trim();try{state.scripts=await api('/api/scripts'+(q?'?q='+encodeURIComponent(q):''));renderScripts()}catch{$('#scripts-grid').innerHTML='<div class="empty-state"><h3>Não foi possível carregar</h3><p>Tente atualizar a página.</p></div>'}}
 function renderScripts(){const grid=$('#scripts-grid');$('#script-count').textContent=state.scripts.length;if(!state.scripts.length){grid.innerHTML='<div class="empty-state"><span class="empty-symbol">⌘</span><h3>Nenhum script por aqui ainda</h3><p>Seja a primeira pessoa a compartilhar uma criação.</p></div>';return}grid.innerHTML=state.scripts.map(s=>'<article class="script-card"><div class="script-cover">'+(s.cover?'<img src="'+esc(s.cover)+'" alt="Capa de '+esc(s.title)+'" loading="lazy">':'<div class="cover-placeholder">S✳</div>')+'</div><div class="script-info"><h3 title="'+esc(s.title)+'">'+esc(s.title)+'</h3><div class="script-meta"><span>por '+esc(s.author||'Comunidade')+'</span><span>'+new Date(s.created_at).toLocaleDateString('pt-BR')+'</span></div><div class="script-actions"><button data-open="'+esc(s.id)+'">Ver script ↗</button><button data-copy="'+esc(s.id)+'">Copiar</button></div></div></article>').join('');grid.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>openScript(b.dataset.open)));grid.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',()=>copyScript(b.dataset.copy)))}
 async function openScript(id){try{const s=await api('/api/scripts/'+encodeURIComponent(id));state.selected=s;$('#dialog-title').textContent=s.title;$('#dialog-author').textContent='Publicado por '+s.author;$('#dialog-code').textContent=s.code;$('#dialog-delete').hidden=!state.user||state.user.id!==s.user_id;$('#script-dialog').showModal()}catch(e){toast(e.message)}}
@@ -22,7 +22,19 @@ let searchTimer;$('#search').addEventListener('input',()=>{clearTimeout(searchTi
 $('#dialog-close').addEventListener('click',()=>$('#script-dialog').close());
 $('#script-dialog').addEventListener('click',e=>{if(e.target===$('#script-dialog'))$('#script-dialog').close()});
 $('#dialog-copy').addEventListener('click',async()=>{if(!state.selected)return;try{await navigator.clipboard.writeText(state.selected.code);toast('Código copiado!')}catch{toast('Não foi possível copiar automaticamente.')}});
+
+function downloadSelected(ext){
+  if(!state.selected)return;
+  const safe=state.selected.title.normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48)||'script';
+  const blob=new Blob([state.selected.code],{type:'text/plain;charset=utf-8'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=safe+'.'+ext;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  toast('Download iniciado: '+safe+'.'+ext);
+}
+$('#dialog-download-lua').addEventListener('click',()=>downloadSelected('lua'));
+$('#dialog-download-txt').addEventListener('click',()=>downloadSelected('txt'));
+
 $('#dialog-delete').addEventListener('click',async()=>{if(!state.selected||!confirm('Excluir este script permanentemente?'))return;try{await api('/api/scripts/'+encodeURIComponent(state.selected.id),{method:'DELETE'});$('#script-dialog').close();toast('Publicação excluída.');loadScripts()}catch(e){toast(e.message)}});
 $('#year').textContent=new Date().getFullYear();
-const params=new URLSearchParams(location.search);if(params.get('auth')==='setup')toast('Login Google ainda precisa ser configurado pelo administrador.');if(params.get('auth')==='failed')toast('Não foi possível entrar com Google.');if(params.get('login')==='success')toast('Login realizado com sucesso!');if(location.search)history.replaceState({},'',location.pathname);
+const params=new URLSearchParams(location.search);if(params.get('auth')==='setup')toast('Login Google ainda precisa ser configurado pelo administrador.');if(params.get('auth')==='discord-setup')toast('Login Discord ainda precisa ser configurado pelo administrador.');if(params.get('auth')==='failed')toast('Não foi possível entrar com Google.');if(params.get('login')==='success')toast('Login realizado com sucesso!');if(location.search)history.replaceState({},'',location.pathname);
 loadMe();loadScripts();
