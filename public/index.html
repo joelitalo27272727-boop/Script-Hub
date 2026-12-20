@@ -16,7 +16,7 @@
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div><div class="grain"></div>
   <header class="topbar">
     <a class="brand" href="#inicio" aria-label="Script Hub início"><span class="brand-icon">S<span>✳</span></span><span>script<span class="brand-light">hub</span></span></a>
-    <nav class="main-nav"><a href="#explorar">Explorar</a><a href="#publicar">Publicar</a><a href="#regras">Regras</a></nav>
+    <nav class="main-nav"><a href="#explorar">Explorar</a><a href="#publicar">Publicar</a><a href="#luau-tools">Ferramentas</a><a href="#regras">Regras</a></nav>
     <div class="account-area" id="account-area"><div class="login-options"><a class="google-btn" href="/auth/google"><span class="google-g">G</span> Google</a><a class="discord-btn" href="/auth/discord">Discord</a></div></div>
   </header>
 
@@ -56,6 +56,20 @@
           <div id="form-message" class="form-message" role="status" aria-live="polite"></div>
         </form>
         <aside class="publish-aside"><div class="aside-glow"></div><div class="aside-top"><span class="aside-icon">✧</span><span class="aside-label">SCRIPT HUB / COMMUNITY</span></div><h3>Seu código merece ser <span>encontrado.</span></h3><p>Quando você publica, sua criação aparece na biblioteca para outras pessoas descobrirem e copiarem.</p><div class="aside-checks"><div><span>✓</span> Cópia com um clique</div><div><span>✓</span> Capa personalizada</div><div><span>✓</span> Sua conta vinculada ao post</div></div><div class="aside-signature"><span class="signature-line"></span><span>CREATE · SHARE · REPEAT</span></div></aside>
+      </div>
+    </section>
+
+
+    <section class="content-section wrap luau-tools-section" id="luau-tools">
+      <div class="section-heading"><div><div class="eyebrow">FERRAMENTAS PARA DESENVOLVEDORES</div><h2>Verifique seu <span>Luau.</span></h2><p>Encontre alguns padrões que merecem revisão antes de testar seu código.</p></div><div class="section-pill"><span>⌘</span> Análise estática</div></div>
+      <div class="luau-tool-layout">
+        <form id="luau-check-form" class="publish-card luau-check-card">
+          <div class="form-card-head"><div class="form-mark">⌕</div><div><h3>Analisador Luau</h3><p>O código é analisado sem ser executado nem armazenado.</p></div><span class="secure-tag">● PRIVADO</span></div>
+          <div class="field"><label for="luau-check-code">CÓDIGO LUAU <span>10 A 100.000 CARACTERES</span></label><textarea id="luau-check-code" spellcheck="false" maxlength="100000" placeholder="-- Cole aqui o trecho que deseja revisar..." required></textarea></div>
+          <div class="form-bottom"><div class="privacy-note"><span>⌑</span><p id="luau-quota">Faça login para usar até 3 análises por período de 24 horas.</p></div><button class="btn btn-primary" id="luau-check-button" type="submit">Analisar código <span>↗</span></button></div>
+          <div id="luau-check-message" class="form-message" role="status" aria-live="polite"></div>
+        </form>
+        <div id="luau-check-results" class="luau-results" aria-live="polite"><div class="luau-result-placeholder"><span>✧</span><h3>Seu relatório aparece aqui.</h3><p>A ferramenta procura alguns padrões comuns. Ela não compila nem executa o script.</p></div></div>
       </div>
     </section>
 
