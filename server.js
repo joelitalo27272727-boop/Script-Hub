@@ -80,7 +80,7 @@ if (GOOGLE_READY) passport.use(new GoogleStrategy({
 
 if (DISCORD_READY) passport.use(new DiscordStrategy({
   clientID: process.env.DISCORD_CLIENT_ID, clientSecret: process.env.DISCORD_CLIENT_SECRET,
-  callbackURL: `${process.env.APP_URL.replace(/\\/$/, '')}/auth/discord/callback`,
+  callbackURL: `${process.env.APP_URL.replace(/\/$/, '')}/auth/discord/callback`,
   scope: ['identify', 'email']
 }, (_access, _refresh, profile, done) => {
   try {
@@ -102,7 +102,7 @@ function sameOrigin(req, res, next) {
   try { if (new URL(req.get('origin')).host !== (req.get('x-forwarded-host') || req.get('host'))) return res.status(403).json({ error: 'Origem não autorizada.' }); next(); }
   catch { res.status(403).json({ error: 'Origem inválida.' }); }
 }
-function loggedIn(req, res, next) { return req.isAuthenticated?.() ? next() : res.status(401).json({ error: 'Entre com Google para publicar scripts.' }); }
+function loggedIn(req, res, next) { return req.isAuthenticated?.() ? next() : res.status(401).json({ error: 'Entre com Google ou Discord para publicar scripts.' }); }
 function validateTitle(input) {
   const title = String(input || '').normalize('NFKC').trim().replace(/\s+/g, ' ');
   if (title.length < 3 || title.length > 56) return 'O nome deve ter de 3 a 56 caracteres.';
