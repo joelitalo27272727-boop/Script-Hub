@@ -5,6 +5,7 @@ const rateLimit = require('express-rate-limit');
 const session = require('express-session');
 const passport = require('passport');
 const GoogleStrategy = require('passport-google-oauth20').Strategy;
+const DiscordStrategy = require('passport-discord').Strategy;
 const multer = require('multer');
 const sharp = require('sharp');
 const Database = require('better-sqlite3');
@@ -18,6 +19,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const PROD = process.env.NODE_ENV === 'production';
 const GOOGLE_READY = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.APP_URL);
+const DISCORD_READY = !!(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET && process.env.APP_URL);
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 if (PROD && !process.env.SESSION_SECRET) throw new Error('Configure SESSION_SECRET em produção.');
 
@@ -48,7 +50,7 @@ app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: { directives: {
   defaultSrc: ["'self'"], baseUri: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"],
   scriptSrc: ["'self'"], styleSrc: ["'self'", 'https://fonts.googleapis.com'], fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-  imgSrc: ["'self'", 'data:', 'https://*.googleusercontent.com'], connectSrc: ["'self'"], formAction: ["'self'", 'https://accounts.google.com']
+  imgSrc: ["'self'", 'data:', 'https://*.googleusercontent.com', 'https://cdn.discordapp.com'], connectSrc: ["'self'"], formAction: ["'self'", 'https://accounts.google.com']
 } } }));
 app.use(express.json({ limit: '120kb' }));
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true }));
@@ -72,6 +74,24 @@ if (GOOGLE_READY) passport.use(new GoogleStrategy({
       ON CONFLICT(google_id) DO UPDATE SET display_name=excluded.display_name,email=excluded.email,avatar=excluded.avatar`)
       .run(id, profile.id, String(profile.displayName || 'Membro Script Hub').slice(0,80), email, profile.photos?.[0]?.value || null, new Date().toISOString());
     done(null, db.prepare('SELECT id,display_name,email,avatar FROM users WHERE google_id=?').get(profile.id));
+  } catch (e) { done(e); }
+}));
+
+
+if (DISCORD_READY) passport.use(new DiscordStrategy({
+  clientID: process.env.DISCORD_CLIENT_ID, clientSecret: process.env.DISCORD_CLIENT_SECRET,
+  callbackURL: `${process.env.APP_URL.replace(/\\/$/, '')}/auth/discord/callback`,
+  scope: ['identify', 'email']
+}, (_access, _refresh, profile, done) => {
+  try {
+    const syntheticId = `discord:${profile.id}`;
+    const email = profile.email || `discord-${profile.id}@users.invalid`;
+    const avatar = profile.avatar ? `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.png` : null;
+    const id = crypto.randomUUID();
+    db.prepare(`INSERT INTO users(id,google_id,display_name,email,avatar,created_at) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(google_id) DO UPDATE SET display_name=excluded.display_name,email=excluded.email,avatar=excluded.avatar`)
+      .run(id, syntheticId, String(profile.global_name || profile.username || 'Membro Script Hub').slice(0,80), email, avatar, new Date().toISOString());
+    done(null, db.prepare('SELECT id,display_name,email,avatar FROM users WHERE google_id=?').get(syntheticId));
   } catch (e) { done(e); }
 }));
 
@@ -101,7 +121,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 *
 } });
 
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'Script Hub' }));
-app.get('/api/me', (req, res) => res.json({ authenticated: !!req.user, googleConfigured: GOOGLE_READY, user: req.user ? { id:req.user.id, name:req.user.display_name, email:req.user.email, avatar:req.user.avatar } : null }));
+app.get('/api/me', (req, res) => res.json({ authenticated: !!req.user, googleConfigured: GOOGLE_READY, discordConfigured: DISCORD_READY, user: req.user ? { id:req.user.id, name:req.user.display_name, email:req.user.email, avatar:req.user.avatar } : null }));
 app.get('/auth/google', authLimit, (req, res, next) => { if (!GOOGLE_READY) return res.redirect('/?auth=setup'); passport.authenticate('google', { scope:['profile','email'], prompt:'select_account' })(req,res,next); });
 app.get('/auth/google/callback', authLimit, (req,res,next) => {
   if (!GOOGLE_READY) return res.redirect('/?auth=setup');
@@ -110,6 +130,16 @@ app.get('/auth/google/callback', authLimit, (req,res,next) => {
     req.logIn(user, e => e ? next(e) : res.redirect('/?login=success'));
   })(req,res,next);
 });
+
+app.get('/auth/discord', authLimit, (req, res, next) => { if (!DISCORD_READY) return res.redirect('/?auth=discord-setup'); passport.authenticate('discord')(req,res,next); });
+app.get('/auth/discord/callback', authLimit, (req,res,next) => {
+  if (!DISCORD_READY) return res.redirect('/?auth=discord-setup');
+  passport.authenticate('discord', { failureRedirect:'/?auth=failed' }, (err,user) => {
+    if (err || !user) return res.redirect('/?auth=failed');
+    req.logIn(user, e => e ? next(e) : res.redirect('/?login=success'));
+  })(req,res,next);
+});
+
 app.post('/auth/logout', sameOrigin, (req,res,next) => req.logout(err => {
   if (err) return next(err);
   req.session.destroy(e => { if (e) return next(e); res.clearCookie('script_hub_session', { httpOnly:true, secure:PROD, sameSite:'lax' }); res.json({ ok:true }); });
