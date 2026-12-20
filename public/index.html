@@ -16,7 +16,7 @@
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div><div class="grain"></div>
   <header class="topbar">
     <a class="brand" href="#inicio" aria-label="Script Hub início"><span class="brand-icon">S<span>✳</span></span><span>script<span class="brand-light">hub</span></span></a>
-    <nav class="main-nav"><a href="#explorar">Explorar</a><a href="#publicar">Publicar</a><a href="#luau-tools">Ferramentas</a><a href="#regras">Regras</a></nav>
+    <nav class="main-nav"><a href="#explorar">Explorar</a><a href="#publicar">Publicar</a><a href="#luau-tools">Ferramentas</a><a href="#regras">Regras</a><a href="#plus">Plus</a></nav>
     <div class="account-area" id="account-area"><div class="login-options"><a class="google-btn" href="/auth/google"><span class="google-g">G</span> Google</a><a class="discord-btn" href="/auth/discord">Discord</a></div></div>
   </header>
 
@@ -82,8 +82,35 @@
     <section class="rules-section wrap" id="regras"><div class="rules-card"><div class="rules-icon">✳</div><div><div class="eyebrow">NOSSO COMBINADO</div><h2>Uma comunidade melhor começa com <span>boas regras.</span></h2><p>Bloqueamos nomes sem sentido, links e termos de golpe. As capas precisam ser imagens reais em JPG, PNG ou WEBP. Conteúdo fora do tema pode ser removido após denúnncia.</p></div><div class="rules-side"><span>01 — Respeito</span><span>02 — Conteúdo relevante</span><span>03 — Sem dados privados</span></div></div></section>
   </main>
 
-  <footer class="footer wrap"><a class="brand" href="#inicio"><span class="brand-icon">R<span>✳</span></span><span>script<span class="brand-light">hub</span></span></a><span class="footer-motto">COMPARTILHE IDEIAS. CONSTRUA JUNTO.</span><span>© <span id="year"></span> Script Hub</span></footer>
+
+    <section class="plus-section wrap" id="plus">
+      <div class="plus-card">
+        <div class="plus-copy">
+          <div class="eyebrow"><span class="plus-spark">✦</span> EXPERIÊNCIA ESPECIAL</div>
+          <h2>Conheça o <span>Script Hub Plus.</span></h2>
+          <p>Uma área preparada para futuras vantagens de personalização e recursos extras para a comunidade.</p>
+          <div class="plus-benefits">
+            <div><span>✦</span><b>Mais personalização</b><small>Identidade visual e perfil com mais opções.</small></div>
+            <div><span>◈</span><b>Novos recursos</b><small>Ferramentas extras planejadas para criadores.</small></div>
+            <div><span>✧</span><b>Em desenvolvimento</b><small>As novidades serão anunciadas por aqui.</small></div>
+          </div>
+          <span class="plus-note">Sem planos ou cobranças disponíveis no momento.</span>
+        </div>
+        <div class="plus-art" aria-hidden="true"><div class="plus-orbit"></div><div class="plus-gem">✦</div><div class="plus-art-label">SCRIPT HUB<br><b>PLUS</b></div></div>
+      </div>
+    </section>
+\n  <footer class="footer wrap"><a class="brand" href="#inicio"><span class="brand-icon">R<span>✳</span></span><span>script<span class="brand-light">hub</span></span></a><span class="footer-motto">COMPARTILHE IDEIAS. CONSTRUA JUNTO.</span><span>© <span id="year"></span> Script Hub</span></footer>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <dialog id="profile-dialog" class="script-dialog profile-dialog"><div class="dialog-head"><div><span class="eyebrow">SUA CONTA</span><h3>Personalizar perfil</h3><p>Altere como a comunidade vê você.</p></div><button id="profile-close" class="icon-close" aria-label="Fechar">×</button></div><form id="profile-form" class="profile-form"><label for="profile-name">Nome de exibição</label><input id="profile-name" maxlength="32" minlength="2" required><label for="profile-avatar">Foto de perfil (JPG, PNG, WEBP ou GIF animado · até 3 MB)</label><div class="profile-avatar-row"><img id="profile-avatar-preview" alt="Prévia do avatar"><input id="profile-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></div><button id="remove-avatar" type="button" class="btn btn-soft">Remover foto personalizada</button><label for="profile-font">Fonte do perfil</label><select id="profile-font"><option>DM Sans</option><option>Space Grotesk</option><option>Roboto</option><option>Poppins</option><option>Montserrat</option><option>Lora</option><option>Oswald</option><option>Playfair Display</option><option>Arial</option><option>Georgia</option><option>Courier New</option><option>Verdana</option></select><label for="profile-size">Tamanho do texto: <span id="profile-size-value">16 px</span></label><input id="profile-size" type="range" min="14" max="24" value="16"><div class="profile-preview" id="profile-preview">Prévia do seu nome</div><button class="btn btn-primary" type="submit">Salvar personalização</button><div id="profile-message" class="form-message" role="status"></div></form></dialog><dialog id="script-dialog" class="script-dialog"><div class="dialog-head"><div><span class="eyebrow">VISUALIZAR SCRIPT</span><h3 id="dialog-title">Script</h3><p id="dialog-author"></p></div><button id="dialog-close" class="icon-close" aria-label="Fechar">×</button></div><pre id="dialog-code"></pre><div class="dialog-actions"><button id="dialog-copy" class="btn btn-primary">Copiar código <span>↗</span></button><button id="dialog-download-lua" class="btn btn-soft">Baixar .lua</button><button id="dialog-download-txt" class="btn btn-soft">Baixar .txt</button><button id="dialog-delete" class="btn btn-danger" hidden>Excluir meu script</button></div></dialog>
+  <dialog id="profile-dialog" class="script-dialog profile-dialog"><div class="dialog-head"><div><span class="eyebrow">SUA CONTA</span><h3>Personalizar perfil</h3><p>Altere como a comunidade vê você.</p></div><button id="profile-close" class="icon-close" aria-label="Fechar">×</button></div><form id="profile-form" class="profile-form"><label for="profile-name">Nome de exibição</label><input id="profile-name" maxlength="32" minlength="2" required><label for="profile-avatar">Foto de perfil (JPG, PNG, WEBP ou GIF animado · até 3 MB)</label><div class="profile-avatar-row"><img id="profile-avatar-preview" alt="Prévia do avatar"><input id="profile-avatar" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></div><button id="remove-avatar" type="button" class="btn btn-soft">Remover foto personalizada</button><label for="profile-font">Fonte do perfil</label><select id="profile-font"><option>DM Sans</option><option>Space Grotesk</option><option>Roboto</option><option>Poppins</option><option>Montserrat</option><option>Lora</option><option>Oswald</option><option>Playfair Display</option><option>Arial</option><option>Georgia</option><option>Courier New</option><option>Verdana</option></select><div class="font-downloads">
+<span>Fontes para baixar</span><div>
+<a href="https://fonts.google.com/specimen/DM+Sans" target="_blank" rel="noopener noreferrer">DM Sans</a>
+<a href="https://fonts.google.com/specimen/Space+Grotesk" target="_blank" rel="noopener noreferrer">Space Grotesk</a>
+<a href="https://fonts.google.com/specimen/Roboto" target="_blank" rel="noopener noreferrer">Roboto</a>
+<a href="https://fonts.google.com/specimen/Poppins" target="_blank" rel="noopener noreferrer">Poppins</a>
+<a href="https://fonts.google.com/specimen/Montserrat" target="_blank" rel="noopener noreferrer">Montserrat</a>
+<a href="https://fonts.google.com/specimen/Lora" target="_blank" rel="noopener noreferrer">Lora</a>
+<a href="https://fonts.google.com/specimen/Oswald" target="_blank" rel="noopener noreferrer">Oswald</a>
+<a href="https://fonts.google.com/specimen/Playfair+Display" target="_blank" rel="noopener noreferrer">Playfair Display</a>
+</div><small>Catálogo oficial do Google Fonts; abra uma família para baixar.</small></div><label for="profile-size">Tamanho do texto: <span id="profile-size-value">16 px</span></label><input id="profile-size" type="range" min="14" max="24" value="16"><div class="profile-preview" id="profile-preview">Prévia do seu nome</div><button class="btn btn-primary" type="submit">Salvar personalização</button><div id="profile-message" class="form-message" role="status"></div></form></dialog><dialog id="script-dialog" class="script-dialog"><div class="dialog-head"><div><span class="eyebrow">VISUALIZAR SCRIPT</span><h3 id="dialog-title">Script</h3><p id="dialog-author"></p></div><button id="dialog-close" class="icon-close" aria-label="Fechar">×</button></div><pre id="dialog-code"></pre><div class="dialog-actions"><button id="dialog-copy" class="btn btn-primary">Copiar código <span>↗</span></button><button id="dialog-download-lua" class="btn btn-soft">Baixar .lua</button><button id="dialog-download-txt" class="btn btn-soft">Baixar .txt</button><button id="dialog-delete" class="btn btn-danger" hidden>Excluir meu script</button></div></dialog>
 </body>
 </html>
