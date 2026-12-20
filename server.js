@@ -50,7 +50,7 @@ app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: { directives: {
   defaultSrc: ["'self'"], baseUri: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"],
   scriptSrc: ["'self'"], styleSrc: ["'self'", 'https://fonts.googleapis.com'], fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-  imgSrc: ["'self'", 'data:', 'https://*.googleusercontent.com', 'https://cdn.discordapp.com'], connectSrc: ["'self'"], formAction: ["'self'", 'https://accounts.google.com']
+  imgSrc: ["'self'", 'data:', 'https://*.googleusercontent.com', 'https://cdn.discordapp.com'], connectSrc: ["'self'"], formAction: ["'self'", 'https://accounts.google.com', 'https://discord.com']
 } } }));
 app.use(express.json({ limit: '120kb' }));
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true }));
@@ -81,7 +81,7 @@ if (GOOGLE_READY) passport.use(new GoogleStrategy({
 if (DISCORD_READY) passport.use(new DiscordStrategy({
   clientID: process.env.DISCORD_CLIENT_ID, clientSecret: process.env.DISCORD_CLIENT_SECRET,
   callbackURL: `${process.env.APP_URL.replace(/\/$/, '')}/auth/discord/callback`,
-  scope: ['identify', 'email']
+  scope: ['identify', 'email'], state: true
 }, (_access, _refresh, profile, done) => {
   try {
     const syntheticId = `discord:${profile.id}`;
@@ -98,9 +98,14 @@ if (DISCORD_READY) passport.use(new DiscordStrategy({
 const authLimit = rateLimit({ windowMs: 600000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false });
 const publishLimit = rateLimit({ windowMs: 900000, limit: 4, message: { error: 'Muitas publicações em pouco tempo. Aguarde alguns minutos.' }, standardHeaders: 'draft-7', legacyHeaders: false });
 function sameOrigin(req, res, next) {
-  if (!req.get('origin')) return next();
-  try { if (new URL(req.get('origin')).host !== (req.get('x-forwarded-host') || req.get('host'))) return res.status(403).json({ error: 'Origem não autorizada.' }); next(); }
-  catch { res.status(403).json({ error: 'Origem inválida.' }); }
+  const source = req.get('origin') || req.get('referer');
+  if (!source) return res.status(403).json({ error: 'A origem da solicitação não pôde ser verificada.' });
+  try {
+    const parsed = new URL(source);
+    const host = req.get('x-forwarded-host') || req.get('host');
+    if (parsed.host !== host || (PROD && parsed.protocol !== 'https:')) return res.status(403).json({ error: 'Origem não autorizada.' });
+    next();
+  } catch { res.status(403).json({ error: 'Origem inválida.' }); }
 }
 function loggedIn(req, res, next) { return req.isAuthenticated?.() ? next() : res.status(401).json({ error: 'Entre com Google ou Discord para publicar scripts.' }); }
 function validateTitle(input) {
