@@ -138,10 +138,10 @@ const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSiz
   cb(null,true);
 }});
 app.put('/api/profile', sameOrigin, loggedIn, (req,res) => {
-  const name = String(req.body?.name || '').normalize('NFKC').trim().replace(/\\s+/g,' ');
+  const name = String(req.body?.name || '').normalize('NFKC').trim().replace(/\s+/g,' ');
   const fontFamily = String(req.body?.fontFamily || 'DM Sans');
   const fontSize = Number(req.body?.fontSize);
-  if (name.length < 2 || name.length > 32 || /[<>\\x00-\\x1f]/.test(name)) return res.status(400).json({error:'O nome deve ter de 2 a 32 caracteres.'});
+  if (name.length < 2 || name.length > 32 || /[<>\x00-\x1f]/.test(name)) return res.status(400).json({error:'O nome deve ter de 2 a 32 caracteres.'});
   if (!PROFILE_FONTS.has(fontFamily)) return res.status(400).json({error:'Fonte não permitida.'});
   if (!Number.isInteger(fontSize) || fontSize < 14 || fontSize > 24) return res.status(400).json({error:'Escolha um tamanho entre 14 e 24.'});
   db.prepare('UPDATE users SET display_name=?,font_family=?,font_size=? WHERE id=?').run(name,fontFamily,fontSize,req.user.id);
