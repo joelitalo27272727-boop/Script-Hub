@@ -35,6 +35,30 @@ $('#dialog-download-lua').addEventListener('click',()=>downloadSelected('lua'));
 $('#dialog-download-txt').addEventListener('click',()=>downloadSelected('txt'));
 
 $('#dialog-delete').addEventListener('click',async()=>{if(!state.selected||!confirm('Excluir este script permanentemente?'))return;try{await api('/api/scripts/'+encodeURIComponent(state.selected.id),{method:'DELETE'});$('#script-dialog').close();toast('Publicação excluída.');loadScripts()}catch(e){toast(e.message)}});
+
+const luauForm=$('#luau-check-form');
+if(luauForm)luauForm.addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!state.user){toast('Entre com Google ou Discord para usar o analisador.');return}
+  const button=$('#luau-check-button'),message=$('#luau-check-message'),output=$('#luau-check-results');
+  const code=$('#luau-check-code').value;
+  message.textContent='';message.classList.remove('error');
+  button.disabled=true;button.textContent='Analisando...';
+  try{
+    const data=await api('/api/tools/luau-check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
+    $('#luau-quota').textContent=data.remaining+' de 3 análises restantes nesta janela de 24 horas. Limite reinicia em '+new Date(data.resetAt).toLocaleString('pt-BR')+'.';
+    if(!data.diagnostics.length){
+      output.innerHTML='<div class="luau-result-success"><span>✓</span><h3>Nenhum padrão sinalizado.</h3><p>Isso não garante que o script esteja correto ou seguro. Teste sempre em ambiente controlado.</p></div>';
+    }else{
+      output.innerHTML='<div class="luau-result-head"><span>'+data.diagnostics.length+' apontamento(s)</span><small>Os apontamentos são heurísticos e podem exigir revisão manual.</small></div><div class="luau-diagnostics">'+data.diagnostics.map(d=>'<article class="luau-diagnostic '+(d.severity==='warning'?'is-warning':'is-info')+'"><span class="diagnostic-line">L'+d.line+'</span><span>'+esc(d.message)+'</span></article>').join('')+'</div>';
+    }
+    message.textContent=data.note;
+  }catch(err){
+    message.textContent=err.message;message.classList.add('error');
+    if(/3 análises/.test(err.message))$('#luau-quota').textContent='Limite de 3 análises atingido. Aguarde a renovação da janela de 24 horas.';
+  }finally{button.disabled=false;button.innerHTML='Analisar código <span>↗</span>'}
+});
+
 $('#year').textContent=new Date().getFullYear();
 const params=new URLSearchParams(location.search);if(params.get('auth')==='setup')toast('Login Google ainda precisa ser configurado pelo administrador.');if(params.get('auth')==='discord-setup')toast('Login Discord ainda precisa ser configurado pelo administrador.');if(params.get('auth')==='failed')toast('Não foi possível entrar com Google.');if(params.get('login')==='success')toast('Login realizado com sucesso!');if(location.search)history.replaceState({},'',location.pathname);
 loadMe();loadScripts();
