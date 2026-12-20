@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS scripts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REF
 CREATE INDEX IF NOT EXISTS scripts_created ON scripts(created_at DESC);
 CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT NOT NULL,expire INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_expire ON sessions(expire);`);
+db.exec(`CREATE TABLE IF NOT EXISTS luau_checks(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,used_count INTEGER NOT NULL DEFAULT 0,window_started_at INTEGER NOT NULL);`);
 
 class SQLiteStore extends session.Store {
   get(sid, cb) {
@@ -160,6 +161,43 @@ app.get('/api/scripts/:id', (req,res) => {
   const row = db.prepare('SELECT s.id,s.user_id,s.title,s.code,s.cover,s.created_at,u.display_name AS author FROM scripts s JOIN users u ON u.id=s.user_id WHERE s.id=?').get(req.params.id);
   row ? res.json(row) : res.status(404).json({ error:'Script não encontrado.' });
 });
+function analyzeLuau(source) {
+  const diagnostics = [];
+  const lines = source.split(/\r?\n/);
+  const add = (line, severity, message) => diagnostics.push({ line, severity, message });
+  const checks = [
+    { re: /(^|[^.\w])wait\s*\(/, severity: 'info', message: 'Considere task.wait() no lugar de wait(), que é legado.' },
+    { re: /(^|[^.\w])spawn\s*\(/, severity: 'info', message: 'Considere task.spawn() no lugar de spawn(), que é legado.' },
+    { re: /(^|[^.\w])delay\s*\(/, severity: 'info', message: 'Considere task.delay() no lugar de delay(), que é legado.' },
+    { re: /\bwhile\s+true\s+do\b/, severity: 'warning', message: 'Loop infinito detectado. Verifique se existe uma pausa/yield em todos os caminhos para não travar o jogo.' },
+    { re: /\bloadstring\s*\(/, severity: 'warning', message: 'Execução dinâmica de código detectada. Evite executar texto recebido de terceiros; loadstring é restrito no Roblox Studio.' },
+    { re: /HttpService\s*:\s*(GetAsync|PostAsync|RequestAsync)/, severity: 'info', message: 'Uso de HTTP detectado. Revise permissões, validação dos dados e chamadas feitas no servidor.' }
+  ];
+  const executorOnly = /\b(getgenv|identifyexecutor|hookfunction|hookmetamethod|getrawmetatable|setreadonly|isexecutorclosure|gethui)\b|\b(syn|fluxus|krnl)\s*\./i;
+  for (let i = 0; i < lines.length; i++) {
+    for (const check of checks) if (check.re.test(lines[i])) add(i + 1, check.severity, check.message);
+    if (executorOnly.test(lines[i])) add(i + 1, 'warning', 'API específica de executor detectada; ela não faz parte da API oficial do Roblox Studio e não é portátil entre ambientes.');
+  }
+  const seen = new Set();
+  return diagnostics.filter(item => { const key = item.line + '|' + item.message; if (seen.has(key)) return false; seen.add(key); return true; }).slice(0, 40);
+}
+const luauCheckLimit = rateLimit({ windowMs: 60000, limit: 5, standardHeaders: 'draft-7', legacyHeaders: false });
+app.post('/api/tools/luau-check', sameOrigin, loggedIn, luauCheckLimit, (req, res) => {
+  const source = String(req.body?.code || '').trim();
+  if (source.length < 10 || source.length > 100000) return res.status(400).json({ error: 'O código deve ter de 10 a 100.000 caracteres.' });
+  const now = Date.now(), windowMs = 86400000;
+  const previous = db.prepare('SELECT used_count,window_started_at FROM luau_checks WHERE user_id=?').get(req.user.id);
+  let used = previous?.used_count || 0, started = previous?.window_started_at || now;
+  if (!previous || now - started >= windowMs || now < started) { used = 0; started = now; }
+  if (used >= 3) {
+    const resetAt = started + windowMs;
+    return res.status(429).json({ error: 'Você já usou as 3 análises desta janela. Tente novamente após ' + new Date(resetAt).toLocaleString('pt-BR') + '.', remaining: 0, resetAt });
+  }
+  used++;
+  db.prepare('INSERT INTO luau_checks(user_id,used_count,window_started_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET used_count=excluded.used_count,window_started_at=excluded.window_started_at').run(req.user.id, used, started);
+  res.json({ diagnostics: analyzeLuau(source), used, remaining: 3 - used, resetAt: started + windowMs, note: 'Análise estática heurística: não executa o código e não substitui testes no Roblox Studio.' });
+});
+
 app.post('/api/scripts', sameOrigin, loggedIn, publishLimit, upload.single('cover'), async (req,res,next) => {
   let savedCover = null;
   try {
