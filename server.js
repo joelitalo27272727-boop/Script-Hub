@@ -190,4 +190,4 @@ app.use((err,_req,res,_next) => {
   res.status(400).json({ error: err.message?.startsWith('Use uma capa') ? err.message : 'Não foi possível processar a publicação.' });
 });
 setInterval(() => db.prepare('DELETE FROM sessions WHERE expire<=?').run(Date.now()), 3600000).unref();
-app.listen(PORT,'0.0.0.0',() => console.log(`Script Hub na porta ${PORT}. Google OAuth: ${GOOGLE_READY ? 'configurado' : 'aguardando configuração'}.`));
+app.listen(PORT,'0.0.0.0',() => console.log(`Script Hub na porta ${PORT}. Google OAuth: ${GOOGLE_READY ? 'configurado' : 'aguardando configuração'}. Discord OAuth: ${DISCORD_READY ? 'configurado' : 'aguardando configuração'}.`));
