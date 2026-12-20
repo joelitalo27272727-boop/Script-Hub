@@ -17,7 +17,7 @@
   <header class="topbar">
     <a class="brand" href="#inicio" aria-label="Script Hub início"><span class="brand-icon">S<span>✳</span></span><span>script<span class="brand-light">hub</span></span></a>
     <nav class="main-nav"><a href="#explorar">Explorar</a><a href="#publicar">Publicar</a><a href="#regras">Regras</a></nav>
-    <div class="account-area" id="account-area"><a class="google-btn" href="/auth/google"><span class="google-g">G</span> Entrar com Google</a></div>
+    <div class="account-area" id="account-area"><div class="login-options"><a class="google-btn" href="/auth/google"><span class="google-g">G</span> Google</a><a class="discord-btn" href="/auth/discord">Discord</a></div></div>
   </header>
 
   <main id="inicio">
@@ -70,6 +70,6 @@
 
   <footer class="footer wrap"><a class="brand" href="#inicio"><span class="brand-icon">R<span>✳</span></span><span>script<span class="brand-light">hub</span></span></a><span class="footer-motto">COMPARTILHE IDEIAS. CONSTRUA JUNTO.</span><span>© <span id="year"></span> Script Hub</span></footer>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <dialog id="script-dialog" class="script-dialog"><div class="dialog-head"><div><span class="eyebrow">VISUALIZAR SCRIPT</span><h3 id="dialog-title">Script</h3><p id="dialog-author"></p></div><button id="dialog-close" class="icon-close" aria-label="Fechar">×</button></div><pre id="dialog-code"></pre><div class="dialog-actions"><button id="dialog-copy" class="btn btn-primary">Copiar código <span>↗</span></button><button id="dialog-delete" class="btn btn-danger" hidden>Excluir meu script</button></div></dialog>
+  <dialog id="script-dialog" class="script-dialog"><div class="dialog-head"><div><span class="eyebrow">VISUALIZAR SCRIPT</span><h3 id="dialog-title">Script</h3><p id="dialog-author"></p></div><button id="dialog-close" class="icon-close" aria-label="Fechar">×</button></div><pre id="dialog-code"></pre><div class="dialog-actions"><button id="dialog-copy" class="btn btn-primary">Copiar código <span>↗</span></button><button id="dialog-download-lua" class="btn btn-soft">Baixar .lua</button><button id="dialog-download-txt" class="btn btn-soft">Baixar .txt</button><button id="dialog-delete" class="btn btn-danger" hidden>Excluir meu script</button></div></dialog>
 </body>
 </html>
