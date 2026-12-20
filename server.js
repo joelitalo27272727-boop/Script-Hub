@@ -32,6 +32,10 @@ CREATE INDEX IF NOT EXISTS scripts_created ON scripts(created_at DESC);
 CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,sess TEXT NOT NULL,expire INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_expire ON sessions(expire);`);
 db.exec(`CREATE TABLE IF NOT EXISTS luau_checks(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,used_count INTEGER NOT NULL DEFAULT 0,window_started_at INTEGER NOT NULL);`);
+const userColumns = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+if (!userColumns.includes('custom_avatar')) db.exec('ALTER TABLE users ADD COLUMN custom_avatar TEXT');
+if (!userColumns.includes('font_family')) db.exec("ALTER TABLE users ADD COLUMN font_family TEXT NOT NULL DEFAULT 'DM Sans'");
+if (!userColumns.includes('font_size')) db.exec('ALTER TABLE users ADD COLUMN font_size INTEGER NOT NULL DEFAULT 16');
 
 class SQLiteStore extends session.Store {
   get(sid, cb) {
@@ -61,7 +65,7 @@ app.use(session({ name: 'script_hub_session', secret: process.env.SESSION_SECRET
 app.use(passport.initialize());
 app.use(passport.session());
 passport.serializeUser((user, done) => done(null, user.id));
-passport.deserializeUser((id, done) => { try { done(null, db.prepare('SELECT id,display_name,email,avatar FROM users WHERE id=?').get(id) || false); } catch (e) { done(e); } });
+passport.deserializeUser((id, done) => { try { done(null, db.prepare('SELECT id,display_name,email,avatar,custom_avatar,font_family,font_size FROM users WHERE id=?').get(id) || false); } catch (e) { done(e); } });
 
 if (GOOGLE_READY) passport.use(new GoogleStrategy({
   clientID: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET,
@@ -127,7 +131,49 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 *
 } });
 
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'Script Hub' }));
-app.get('/api/me', (req, res) => res.json({ authenticated: !!req.user, googleConfigured: GOOGLE_READY, discordConfigured: DISCORD_READY, user: req.user ? { id:req.user.id, name:req.user.display_name, email:req.user.email, avatar:req.user.avatar } : null }));
+app.get('/api/me', (req, res) => res.json({ authenticated: !!req.user, googleConfigured: GOOGLE_READY, discordConfigured: DISCORD_READY, user: req.user ? { id:req.user.id, name:req.user.display_name, email:req.user.email, avatar:req.user.avatar, customAvatar:req.user.custom_avatar, fontFamily:req.user.font_family || 'DM Sans', fontSize:req.user.font_size || 16 } : null }));
+const PROFILE_FONTS = new Set(['DM Sans','Space Grotesk','Roboto','Poppins','Montserrat','Lora','Oswald','Playfair Display','Arial','Georgia','Courier New','Verdana']);
+const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1 }, fileFilter: (_req,file,cb) => {
+  if (!['image/jpeg','image/png','image/webp','image/gif'].includes(file.mimetype)) return cb(new Error('Use JPG, PNG, WEBP ou GIF.'));
+  cb(null,true);
+}});
+app.put('/api/profile', sameOrigin, loggedIn, (req,res) => {
+  const name = String(req.body?.name || '').normalize('NFKC').trim().replace(/\\s+/g,' ');
+  const fontFamily = String(req.body?.fontFamily || 'DM Sans');
+  const fontSize = Number(req.body?.fontSize);
+  if (name.length < 2 || name.length > 32 || /[<>\\x00-\\x1f]/.test(name)) return res.status(400).json({error:'O nome deve ter de 2 a 32 caracteres.'});
+  if (!PROFILE_FONTS.has(fontFamily)) return res.status(400).json({error:'Fonte não permitida.'});
+  if (!Number.isInteger(fontSize) || fontSize < 14 || fontSize > 24) return res.status(400).json({error:'Escolha um tamanho entre 14 e 24.'});
+  db.prepare('UPDATE users SET display_name=?,font_family=?,font_size=? WHERE id=?').run(name,fontFamily,fontSize,req.user.id);
+  res.json({ok:true,user:db.prepare('SELECT id,display_name,email,avatar,custom_avatar,font_family,font_size FROM users WHERE id=?').get(req.user.id)});
+});
+app.post('/api/profile/avatar', sameOrigin, loggedIn, avatarUpload.single('avatar'), async (req,res,next) => {
+  let saved = null;
+  try {
+    if (!req.file) return res.status(400).json({error:'Escolha uma imagem de perfil.'});
+    const animated = req.file.mimetype === 'image/gif';
+    const processor = sharp(req.file.buffer, { animated, failOn:'error', limitInputPixels:16000000 });
+    const meta = await processor.metadata();
+    if (!['jpeg','png','webp','gif'].includes(meta.format) || !meta.width || !meta.height || meta.width*meta.height > 16000000 || (meta.pages || 1) > 80) return res.status(400).json({error:'Imagem inválida ou com resolução/quantidade de quadros muito alta.'});
+    const ext = animated ? 'gif' : 'webp';
+    const filename = 'avatar-' + crypto.randomUUID() + '.' + ext;
+    const output = animated
+      ? await sharp(req.file.buffer,{animated:true,failOn:'error',limitInputPixels:16000000}).resize({width:512,height:512,fit:'cover'}).gif().toBuffer()
+      : await sharp(req.file.buffer,{failOn:'error',limitInputPixels:16000000}).rotate().resize({width:512,height:512,fit:'cover'}).webp({quality:86}).toBuffer();
+    await fs.promises.writeFile(path.join(UPLOAD_DIR,filename),output,{flag:'wx'});
+    saved='/uploads/'+filename;
+    const old=db.prepare('SELECT custom_avatar FROM users WHERE id=?').get(req.user.id)?.custom_avatar;
+    db.prepare('UPDATE users SET custom_avatar=? WHERE id=?').run(saved,req.user.id);
+    if(old && old.startsWith('/uploads/avatar-')) fs.promises.unlink(path.join(UPLOAD_DIR,path.basename(old))).catch(()=>{});
+    res.json({ok:true,avatar:saved});
+  } catch(e) { if(saved) fs.promises.unlink(path.join(UPLOAD_DIR,path.basename(saved))).catch(()=>{}); next(e); }
+});
+app.delete('/api/profile/avatar', sameOrigin, loggedIn, (req,res) => {
+  const old=db.prepare('SELECT custom_avatar FROM users WHERE id=?').get(req.user.id)?.custom_avatar;
+  db.prepare('UPDATE users SET custom_avatar=NULL WHERE id=?').run(req.user.id);
+  if(old && old.startsWith('/uploads/avatar-')) fs.promises.unlink(path.join(UPLOAD_DIR,path.basename(old))).catch(()=>{});
+  res.json({ok:true});
+});
 app.get('/auth/google', authLimit, (req, res, next) => { if (!GOOGLE_READY) return res.redirect('/?auth=setup'); passport.authenticate('google', { scope:['profile','email'], prompt:'select_account' })(req,res,next); });
 app.get('/auth/google/callback', authLimit, (req,res,next) => {
   if (!GOOGLE_READY) return res.redirect('/?auth=setup');
@@ -227,7 +273,8 @@ app.delete('/api/scripts/:id', sameOrigin, loggedIn, (req,res) => {
   res.json({ ok:true });
 });
 app.use((err,_req,res,_next) => {
-  if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error:'A capa pode ter no máximo 4 MB.' });
+  if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: err.field === 'avatar' ? 'A foto de perfil pode ter no máximo 3 MB.' : 'A capa pode ter no máximo 4 MB.' });
+  if (err.message === 'Use JPG, PNG, WEBP ou GIF.') return res.status(400).json({error:err.message});
   if (/unsupported image format|Input buffer contains unsupported image format/i.test(err.message || '')) return res.status(400).json({ error:'O arquivo enviado não é uma imagem válida.' });
   console.error('Script Hub:',err.message);
   res.status(400).json({ error: err.message?.startsWith('Use uma capa') ? err.message : 'Não foi possível processar a publicação.' });
